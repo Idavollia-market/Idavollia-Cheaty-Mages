@@ -1,0 +1,167 @@
+{
+  "schema_version": "1.2",
+  "phase_labels": {
+    "setup": "选择规则",
+    "bet": "秘密押注",
+    "play": "轮流施法",
+    "aim": "选择目标",
+    "forget": "记忆丧失",
+    "result": "本场结算",
+    "refill": "整理与补牌",
+    "over": "终局"
+  },
+  "rules_guide": {
+    "title": "诈赌巫师 · 竞技场规则",
+    "sections": [
+      {
+        "heading": "三场比赛",
+        "paragraphs": [
+          "每场随机展示五名斗士，位置对应 1 至 5 号票，再翻开本场裁判。3–4 人开局各抽 8 张咒语，5 人各抽 6 张，6 人各抽 5 张。首场随机先手，之后由金币最多者先手，同分时随机决定。",
+          "标准规则从零金币开始。选择说明书的「违规 OK」变体时，每席从 2 金币开始，可以支付 2 金币施放一张裁判禁止的咒语。选牌提示会列出费用。"
+        ]
+      },
+      {
+        "heading": "秘密押注",
+        "paragraphs": [
+          "按行动顺序点选 1 至 3 名不同的斗士。选一到两张可封存，也可撤回刚选的一张；满三张自动封存。无需支付赌金。其他人只知道封存的票数。押中获胜斗士时，独押得双倍奖金，押两张得原奖，押三张得半奖并向上取整。"
+        ]
+      },
+      {
+        "heading": "施法与查验",
+        "paragraphs": [
+          "点选手中咒语，再点在场咒语区施放；需要目标时，再点斗士、席位或场上带编号的咒语。直接咒语明放，赋予咒语暗放，支援依牌面立即结算或持续生效。反射按牌面作为支援禁咒，明放在斗士旁。",
+          "点弃牌堆可弃任意一张手牌，私看一名斗士的全部暗咒。弃牌堆的牌面公开，查验所得只在自己的秘密抽屉可见。放弃后跳过该玩家本场剩余的施法回合，已放弃的人仍须处理强制弃牌。"
+        ]
+      },
+      {
+        "heading": "裁判与奖金",
+        "paragraphs": [
+          "所有人放弃后亮出暗咒。轮到没有手牌的玩家时会自动放弃。逐名斗士累加魔力，通常仅在高于裁判上限时判罚。解除会将该斗士的附咒移入公开弃牌堆，退场者不参与排名。自大的理斯特也会解除总魔力不超过 4 的附咒。",
+          "存活者比较修正后的强度，同强度由印刷强度较大者胜。不死族反转强度修正的正负，魔力与奖金照常计算。人气低落使奖金翻倍；复制使所附咒语的效果执行两次，魔力只算一次。五名全退场则取消本场，无奖金，补牌后重赛同一场。"
+        ]
+      },
+      {
+        "heading": "补牌与终局",
+        "paragraphs": [
+          "赛后可先弃任意张手牌。3–4 人补至多 4 张，上限 8 张；5–6 人补至多 3 张，上限 6 张。收起本场咒语与裁判，全部十名斗士重洗。第三场有效比赛结束后直接比较金币，同分比较余牌张数，再同分则共享胜利。"
+        ]
+      },
+      {
+        "heading": "本中文牌组的裁定",
+        "paragraphs": [
+          "「冷静的欧蕾尔」按 TTS 中文牌面执行：禁直接，魔力超过 12 时解除。说明书第 15 页附表将同一项列为退场。「善变的芬莉露」按第 13 页补充说明，在出场时抽一张咒语决定上限与裁定，只公开类别。",
+          "混乱使该裁判不作魔力裁定；透明化忽略施法禁令。次元之门换裁判时，附于原裁判的持续牌一同弃掉。变身保留位置号、票与放在该位置的咒语，改用新斗士的强度、奖金与能力。若抽空咒语牌库，洗回当时的公开弃牌继续抽取。"
+        ]
+      }
+    ]
+  },
+  "reference": {
+    "title": "原版组件速查",
+    "images": [
+      {
+        "asset_id": "reference_fighters",
+        "alt": "十名斗士的原版中文牌面",
+        "caption": "按印刷强度 1 至 10 排列，骷髅人与鬼魂为不死族。"
+      },
+      {
+        "asset_id": "reference_judges",
+        "alt": "八名裁判的原版中文牌面",
+        "caption": "留意魔力上限、裁定方式和禁止图标。"
+      }
+    ]
+  },
+  "components": [
+    {
+      "component": "sandbox_panel"
+    },
+    {
+      "component": "row"
+    },
+    {
+      "component": "action_bar"
+    },
+    {
+      "component": "table_scene"
+    },
+    {
+      "component": "secret_drawer"
+    },
+    {
+      "component": "target_selector",
+      "action_types": [
+        "aim"
+      ]
+    }
+  ],
+  "assets": {
+    "cover": "assets/cover.webp",
+    "table": "assets/table.webp",
+    "images": {
+      "fireball": "assets/fireball.webp",
+      "arrow": "assets/arrow.webp",
+      "might": "assets/might.webp",
+      "heal": "assets/heal.webp",
+      "recover": "assets/recover.webp",
+      "weaken": "assets/weaken.webp",
+      "strengthen": "assets/strengthen.webp",
+      "dispel": "assets/dispel.webp",
+      "frailty": "assets/frailty.webp",
+      "amnesia": "assets/amnesia.webp",
+      "seal": "assets/seal.webp",
+      "recall": "assets/recall.webp",
+      "lightning": "assets/lightning.webp",
+      "regenerate": "assets/regenerate.webp",
+      "underdog": "assets/underdog.webp",
+      "haste": "assets/haste.webp",
+      "forgery": "assets/forgery.webp",
+      "amplify": "assets/amplify.webp",
+      "slow": "assets/slow.webp",
+      "transfer": "assets/transfer.webp",
+      "ward": "assets/ward.webp",
+      "blizzard": "assets/blizzard.webp",
+      "confuse": "assets/confuse.webp",
+      "gate": "assets/gate.webp",
+      "copy": "assets/copy.webp",
+      "vitality": "assets/vitality.webp",
+      "giant": "assets/giant.webp",
+      "invisible": "assets/invisible.webp",
+      "morph": "assets/morph.webp",
+      "meteor": "assets/meteor.webp",
+      "paralyze": "assets/paralyze.webp",
+      "awaken": "assets/awaken.webp",
+      "reflect": "assets/reflect.webp",
+      "inspire": "assets/inspire.webp",
+      "shrink": "assets/shrink.webp",
+      "goblin": "assets/goblin.webp",
+      "orc": "assets/orc.webp",
+      "skeleton": "assets/skeleton.webp",
+      "lizard": "assets/lizard.webp",
+      "ghost": "assets/ghost.webp",
+      "succubus": "assets/succubus.webp",
+      "dark_elf": "assets/dark_elf.webp",
+      "minotaur": "assets/minotaur.webp",
+      "demon": "assets/demon.webp",
+      "dragon": "assets/dragon.webp",
+      "severe": "assets/severe.webp",
+      "fickle": "assets/fickle.webp",
+      "opportunist": "assets/opportunist.webp",
+      "showoff": "assets/showoff.webp",
+      "devious": "assets/devious.webp",
+      "cool": "assets/cool.webp",
+      "dreamer": "assets/dreamer.webp",
+      "cheerful": "assets/cheerful.webp",
+      "back": "assets/back.webp",
+      "ticket_back": "assets/ticket_back.webp",
+      "coin": "assets/coin.webp",
+      "mode_standard": "assets/mode_standard.webp",
+      "mode_bribe": "assets/mode_bribe.webp",
+      "reference_fighters": "assets/reference_fighters.webp",
+      "reference_judges": "assets/reference_judges.webp",
+      "ticket_1": "assets/ticket_1.webp",
+      "ticket_2": "assets/ticket_2.webp",
+      "ticket_3": "assets/ticket_3.webp",
+      "ticket_4": "assets/ticket_4.webp",
+      "ticket_5": "assets/ticket_5.webp"
+    }
+  }
+}

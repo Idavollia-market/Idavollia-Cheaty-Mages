@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>裁判席</title>
+  <link rel="stylesheet" href="./panels.css">
+  <script defer src="./bridge.js"></script>
+  <script defer src="./arena.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>裁判席</h1><span id="judge"></span></header>
+    <p id="ruling"></p>
+    <label for="fighter">查看斗士</label>
+    <select id="fighter"></select>
+    <dl class="figures">
+      <div><dt>强度</dt><dd id="strength"></dd></div>
+      <div><dt>魔力</dt><dd id="mana"></dd></div>
+      <div><dt>奖金</dt><dd id="prize"></dd></div>
+    </dl>
+    <p id="attached"></p>
+    <button id="aim" type="button" hidden>确认斗士目标</button>
+    <p role="status" id="feedback"></p>
+  </main>
+</body>
+</html>

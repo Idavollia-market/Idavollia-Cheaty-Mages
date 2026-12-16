@@ -1,0 +1,39 @@
+schema_version: "1.2"
+plugin_id: "cheaty_mages"
+name: "诈赌巫师"
+version: "0.1.0"
+engine_api_version: ">=1.0.0,<2.0.0"
+author: "AI Tabletop Engine contributors"
+license: "规则程序 MIT；原游戏与素材版权归各自权利人"
+description: "3 至 6 名巫师秘密押注五名斗士，轮流施法干预竞技场。三场后比较金币，同分比较剩余手牌。"
+tags: ["卡牌", "押注", "暗置", "竞技场"]
+category: "card_board"
+kind: "wasm"
+wasm_entry: "plugin.wasm"
+sandbox_limits:
+  max_memory_mb: 16
+  max_fuel_per_call: 10000000
+players:
+  min: 3
+  max: 6
+modes:
+  supports_local_solo: true
+  supports_remote_multiplayer: true
+  supports_all_ai_sim: true
+  requires_ai_gm: false
+capabilities:
+  floor_modes: ["sequential"]
+  channels: ["public"]
+  guest_install_required: false
+permissions:
+  network_access: false
+  filesystem_scope: "plugin_assets_ro"
+ui:
+  sandbox_bundle:
+    panels:
+      arena:
+        entry: ui_bundle/arena.html
+      wagers:
+        entry: ui_bundle/wagers.html
+integrity:
+  content_sha256: null
