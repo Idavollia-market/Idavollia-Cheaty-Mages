@@ -17,7 +17,7 @@ const arena = connectPanel((view, panel, reset) => {
   // 结算记录保留亮出的附咒，包括已经被裁判解除的牌。
   const result = state.round_result
   const line = result?.lines.find(l => l.number === fighter.number)
-  const spells = result ? (line?.revealed ?? []) : state.spells
+  const spells = result ? (line?.revealed ?? []) : (state.spells ?? [])
     .filter(spell => spell.fighter === fighter.number)
     .map(spell => spell.down ? '暗置赋予 #' + spell.place : spell.name)
   const verdict = result ? (result.winner === fighter.number ? '胜出 · ' : '') + fighter.ruling + '。' : ''

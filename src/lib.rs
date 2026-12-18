@@ -16,7 +16,6 @@ mod view;
 
 use alloc::{collections::BTreeSet, vec::Vec};
 use plugin_sdk::{AtpPlugin, PluginRng, abi::*, export_plugin};
-use serde_json::Value;
 use state::Board;
 
 /// 3 到 6 人的三场竞技场规则裁决器。
@@ -134,9 +133,6 @@ impl AtpPlugin for CheatyMages {
         input: FallbackActionInput,
     ) -> Result<Option<GameAction>, AbiError> {
         Ok(Board::decode(input.state.data)?.fallback(&input.actor_id))
-    }
-    fn extract_agent_context(&self, input: ExtractAgentContextInput) -> Result<Value, AbiError> {
-        Ok(Board::decode(input.state.data)?.context(&input.viewer))
     }
 }
 

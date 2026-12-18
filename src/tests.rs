@@ -5,7 +5,7 @@ use crate::{
     cards::{Class, Fighter, Judge, Ruling, SPELLS, Spell},
     state::{Held, Stage, Target},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 struct Seed(u64);
 impl PluginRng for Seed {
@@ -340,7 +340,8 @@ fn bets_stay_private_until_scoring_and_forgery_preserves_count() {
             .iter()
             .all(|e| e.payload.get("new").is_none() && e.payload.get("old").is_none())
     );
-    assert_eq!(b.project(&guest).public_state["round_result"], Value::Null);
+    assert!(b.project(&guest).public_state.get("round_result").is_none());
+    assert!(b.project(&guest).public_state["mages"][0]["hand_count"].is_number());
     assert_eq!(b.project(&guest).private_state, json!({}));
     assert_eq!(
         b.project(&viewer("p1", ViewerAccess::Player)).private_state["tickets"],
@@ -503,11 +504,7 @@ fn face_down_cast_and_private_scout_survive_projection_and_replay() {
         let serialized = serde_json::to_string(&pres).unwrap();
         assert!(!serialized.contains("giant"));
         if v.viewer_id != "p1" {
-            for text in [
-                serialized,
-                serde_json::to_string(&b.project(v)).unwrap(),
-                b.context(v).to_string(),
-            ] {
+            for text in [serialized, serde_json::to_string(&b.project(v)).unwrap()] {
                 assert!(!text.contains(&held.key()) && !text.contains("巨大化"));
             }
         }
@@ -532,10 +529,20 @@ fn face_down_cast_and_private_scout_survive_projection_and_replay() {
                 .any(|c| c.kind == MotionKind::Peek && c.face == Some(CardFace::Up)),
             v.viewer_id == "p2"
         );
-        let text = b.context(v).to_string();
+        let view = b.project(v);
+        let text = serde_json::to_string(&view).unwrap();
         assert_eq!(text.contains("巨大化"), v.viewer_id == "p2");
-        assert_eq!(b.project(v).public_state["spells"][0]["name"], Value::Null);
+        assert_eq!(
+            view.private_state["known_spells"]
+                .as_array()
+                .is_some_and(|ks| ks.iter().any(|k| k["kind"] == spell("giant").0)),
+            v.viewer_id == "p2"
+        );
+        assert!(view.public_state["spells"][0].get("name").is_none());
     }
+    let gm = b.project(&viewer("gm", ViewerAccess::GameMaster));
+    assert!(gm.allowed_actions.is_empty());
+    assert_eq!(gm.private_state["field"][0]["kind"], spell("giant").0);
     let replay = b.project(&viewer("archive", ViewerAccess::AuthorizedReplay));
     assert!(replay.allowed_actions.is_empty());
     assert_eq!(replay.private_state["field"][0]["kind"], spell("giant").0);

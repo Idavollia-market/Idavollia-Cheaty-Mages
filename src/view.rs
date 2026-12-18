@@ -137,17 +137,27 @@ impl Board {
                     Target::Fighter(number) => Some(number),
                     _ => None,
                 };
-                json!({"place":p.serial,"on":self.target_label(p.target),"fighter":fighter,
-                "name":visible.then(||p.spell.def().name),"down":!visible})
+                let mut data = json!({"place":p.serial,"on":self.target_label(p.target),"fighter":fighter,
+                "name":visible.then(||p.spell.def().name),"down":!visible});
+                data.as_object_mut().unwrap().retain(|key, value| {
+                    !value.is_null()
+                && !(matches!(key.as_str(), "down") && value == false)
+                });
+                data
             })
             .collect();
         let mages:Vec<_>=self.mages.iter().enumerate().map(|(i,m)|json!({"actor_id":self.seats[i].actor_id,
             "gold":m.gold,"hand_count":m.hand.len(),"ticket_count":self.ticket_count(i),"passed":m.passed})).collect();
         let judge=self.judge.map(|j|json!({"name":j.card().1,"rule":j.detail(self.sample_class()),"sample_class":self.sample_class().map(|c|c.name()),
             "confused":self.has_effect(Target::Judge,Effect::Confusion)}));
-        json!({"summary":self.summary(),"bribe_rule":self.bribe,"judge":judge,"arena":arena,"spells":placed,"mages":mages,
+        let mut data = json!({"summary":self.summary(),"bribe_rule":self.bribe,"judge":judge,"arena":arena,"spells":placed,"mages":mages,
             "deck_count":self.stock.len(),"discards":self.discard.iter().map(|c|c.def().name).collect::<Vec<_>>(),
-            "round_result":self.outcome,"victory":self.victory()})
+            "round_result":self.outcome,"victory":self.victory()});
+        data.as_object_mut().unwrap().retain(|key, value| {
+            !value.is_null()
+                && !(matches!(key.as_str(), "spells" | "discards") && value.as_array().is_some_and(|a| a.is_empty()))
+        });
+        data
     }
     fn secrets(&self, seat: usize) -> Value {
         let m = &self.mages[seat];
@@ -167,7 +177,12 @@ impl Board {
         } else {
             None
         };
-        json!({"hand":hand,"tickets":m.tickets,"known_spells":known,"selected":selected})
+        let mut data = json!({"hand":hand,"tickets":m.tickets,"known_spells":known,"selected":selected});
+        data.as_object_mut().unwrap().retain(|key, value| {
+            !value.is_null()
+                && !(matches!(key.as_str(), "hand" | "tickets" | "known_spells") && value.as_array().is_some_and(|a| a.is_empty()))
+        });
+        data
     }
     fn private_state(&self, v: &ViewerContext) -> Value {
         if let Some(i) = self.viewer_seat(v) {
@@ -543,17 +558,5 @@ impl Board {
             allowed_actions: menus.iter().map(Menu::allowed).collect(),
             ui_directives: ui,
         }
-    }
-    pub fn context(&self, v: &ViewerContext) -> Value {
-        let who = self.viewer_seat(v);
-        let hand: Vec<_> = who
-            .into_iter()
-            .flat_map(|i| &self.mages[i].hand)
-            .map(|c| json!({"card_id":c.key(),"name":c.spell.def().name,"rule":c.spell.detail()}))
-            .collect();
-        let known:Vec<_>=who.into_iter().flat_map(|i|self.placed.iter().filter(move |p|p.hidden()&&p.known(i)))
-            .map(|p|json!({"place":p.serial,"on":self.target_label(p.target),"name":p.spell.def().name,"rule":p.spell.detail()})).collect();
-        json!({"viewer_id":v.viewer_id,"players":self.seats,"round_num":self.round,"phase":self.stage.key(),
-            "public_state":self.public_state(),"private_state":self.private_state(v),"hand_guide":hand,"known_guide":known})
     }
 }
