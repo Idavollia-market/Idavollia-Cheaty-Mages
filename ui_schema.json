@@ -78,9 +78,6 @@
       "component": "row"
     },
     {
-      "component": "action_bar"
-    },
-    {
       "component": "table_scene"
     },
     {

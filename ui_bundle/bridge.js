@@ -3,12 +3,16 @@ function connectPanel(render) {
   const feedback = document.getElementById('feedback')
   let view
   let readOnly = true
-  let pending = null
-  let serial = 0
+  const draft = window.connectDraft((state, message) => {
+    feedback.textContent = message
+    const pick = document.getElementById(state.action_type === 'aim' ? 'fighter' : 'ticket')
+    if (pick && state.payload?.fighter != null) pick.value = String(state.payload.fighter)
+    bridge.refresh()
+  })
   let height = 0
 
   const bridge = {
-    get busy() { return pending !== null },
+    get busy() { return draft.busy },
     action(type) {
       return readOnly ? undefined : view?.allowed_actions.find(action => action.action_type === type)
     },
@@ -19,16 +23,9 @@ function connectPanel(render) {
       if (view) render(view, bridge, false)
     },
     submit(type, fighter) {
-      if (pending || !bridge.action(type) || !Number.isSafeInteger(view.phase_seq)) return
+      if (draft.busy || !bridge.action(type) || !Number.isSafeInteger(view.phase_seq)) return
       if (fighter !== undefined && !bridge.fighters(type).includes(fighter)) return
-      pending = 'mage-' + (++serial)
-      feedback.textContent = '正在提交…'
-      parent.postMessage({
-        type: 'action_submit', action_type: type, request_id: pending,
-        payload: fighter === undefined ? {} : { fighter },
-        expected_phase_seq: view.phase_seq,
-      }, '*')
-      bridge.refresh()
+      draft.update(type, fighter === undefined ? {} : { fighter })
     },
   }
 
@@ -46,22 +43,12 @@ function connectPanel(render) {
       const next = data.view
       const reset = !view || next.viewer_id !== view.viewer_id || next.room_id !== view.room_id || next.round_num !== view.round_num
       if (reset || next.phase_seq !== view.phase_seq || readOnly !== (data.read_only === true)) {
-        pending = null
         feedback.textContent = ''
       }
       view = next
       readOnly = data.read_only === true
       render(view, bridge, reset)
       reportHeight()
-    } else if (data?.type === 'action_result' && pending && data.request_id === pending) {
-      // 成功回执可能先于新投影到达，保留提交锁至新阶段序号，防止重复押票。
-      if (data.ok) {
-        feedback.textContent = '等待牌桌更新…'
-      } else {
-        pending = null
-        feedback.textContent = data.error || '动作未获接受'
-        bridge.refresh()
-      }
     }
   })
   new ResizeObserver(reportHeight).observe(document.body)

@@ -248,10 +248,8 @@ fn named_panels_follow_betting_and_keep_standard_actions_available() {
     };
     for (who, acts) in [(&player, true), (&spectator, false)] {
         let view = b.project(who);
-        let mut expected = vec![panel("arena"), panel("wagers")];
-        if acts {
-            expected.push(UiDirective::ActionBar);
-        }
+        let expected = vec![panel("arena"), panel("wagers")];
+        assert_eq!(!view.allowed_actions.is_empty(), acts);
         assert_eq!(
             view.ui_directives[1],
             UiDirective::Row { children: expected }
@@ -279,9 +277,7 @@ fn named_panels_follow_betting_and_keep_standard_actions_available() {
     assert_eq!(b.project(&spectator).ui_directives[1..], [panel("arena")]);
     assert_eq!(
         b.project(&player).ui_directives[1],
-        UiDirective::Row {
-            children: vec![panel("arena"), UiDirective::ActionBar],
-        }
+        panel("arena")
     );
 
     let hidden = b.attach(spell("giant"), Target::Fighter(2));

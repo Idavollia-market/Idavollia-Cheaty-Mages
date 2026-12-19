@@ -516,9 +516,6 @@ impl Board {
                 });
             }
         }
-        if !menus.is_empty() {
-            row.push(UiDirective::ActionBar);
-        }
         if row.len() > 1 {
             ui.push(UiDirective::Row { children: row });
         } else {
