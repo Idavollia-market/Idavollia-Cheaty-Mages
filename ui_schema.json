@@ -1,7 +1,6 @@
 {
   "schema_version": "1.2",
   "phase_labels": {
-    "setup": "选择规则",
     "bet": "秘密押注",
     "play": "轮流施法",
     "aim": "选择目标",
@@ -17,7 +16,7 @@
         "heading": "三场比赛",
         "paragraphs": [
           "每场随机展示五名斗士，位置对应 1 至 5 号票，再翻开本场裁判。3–4 人开局各抽 8 张咒语，5 人各抽 6 张，6 人各抽 5 张。首场随机先手，之后由金币最多者先手，同分时随机决定。",
-          "标准规则从零金币开始。选择说明书的「违规 OK」变体时，每席从 2 金币开始，可以支付 2 金币施放一张裁判禁止的咒语。选牌提示会列出费用。"
+          "标准规则从零金币开始。房主在建房时开启「违规 OK」后，每席从 2 金币开始，可以支付 2 金币施放一张裁判禁止的咒语。选牌提示会列出费用。"
         ]
       },
       {
@@ -70,6 +69,69 @@
       }
     ]
   },
+  "action_dock": {
+    "surface": {
+      "background": "dock-surface",
+      "background_color": "#201732",
+      "glass": false,
+      "radius": 28
+    },
+    "font": {
+      "family": "serif",
+      "size": 16,
+      "weight": 600,
+      "color": "#FFF0D4",
+      "shadow": "dark"
+    },
+    "button": {
+      "background": "dock-key",
+      "background_color": "#513771",
+      "hover_background": "dock-hover",
+      "pressed_background": "dock-press",
+      "disabled_background": "dock-disabled",
+      "layout": "icon_left",
+      "icon_size": 22,
+      "radius": 22
+    },
+    "actions": {
+      "cast": { "icon": "dock-wand" },
+      "ticket": { "icon": "dock-ticket" },
+      "seal_bet": { "icon": "dock-seal" },
+      "scout": { "icon": "dock-eye" },
+      "aim": { "icon": "dock-target" },
+      "draw": { "icon": "dock-cards" },
+      "discard": { "icon": "dock-cards" },
+      "continue": { "icon": "dock-next" },
+      "pass": {
+        "background": "dock-press",
+        "background_color": "#36254c"
+      },
+      "undo_ticket": {
+        "background": "dock-press",
+        "background_color": "#36254c"
+      },
+      "cancel": {
+        "background": "dock-press",
+        "background_color": "#36254c"
+      }
+    },
+    "confirm": {
+      "background": "dock-confirm",
+      "background_color": "#E6C0FF",
+      "hover_background": "dock-confirm-hover",
+      "pressed_background": "dock-confirm-press",
+      "disabled_background": "dock-confirm-press",
+      "radius": 22
+    },
+    "cancel": {
+      "background": "dock-press",
+      "background_color": "#201732",
+      "hover_background": "dock-hover",
+      "pressed_background": "dock-disabled",
+      "disabled_background": "dock-disabled",
+      "radius": 22
+    }
+  },
   "components": [
     {
       "component": "sandbox_panel"
@@ -94,6 +156,21 @@
     "cover": "assets/cover.webp",
     "table": "assets/table.webp",
     "images": {
+      "dock-surface": "assets/dock/surface.svg",
+      "dock-key": "assets/dock/key.svg",
+      "dock-hover": "assets/dock/hover.svg",
+      "dock-press": "assets/dock/press.svg",
+      "dock-disabled": "assets/dock/disabled.svg",
+      "dock-confirm": "assets/dock/confirm.svg",
+      "dock-confirm-hover": "assets/dock/confirm-hover.svg",
+      "dock-confirm-press": "assets/dock/confirm-press.svg",
+      "dock-wand": "assets/dock/wand.svg",
+      "dock-ticket": "assets/dock/ticket.svg",
+      "dock-seal": "assets/dock/seal.svg",
+      "dock-eye": "assets/dock/eye.svg",
+      "dock-target": "assets/dock/target.svg",
+      "dock-cards": "assets/dock/cards.svg",
+      "dock-next": "assets/dock/next.svg",
       "fireball": "assets/fireball.webp",
       "arrow": "assets/arrow.webp",
       "might": "assets/might.webp",

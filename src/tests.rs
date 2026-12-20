@@ -59,7 +59,10 @@ fn give(board: &mut Board, seat: usize, key: &str) -> Held {
     held
 }
 fn arena() -> Board {
-    let mut board = Board::decode(init(players(3)).unwrap().data).unwrap();
+    let seats = players(3).into_iter().map(|p| PlayerSeatView {
+        actor_id: p.id, seat_no: p.seat_no, display_name: p.display_name,
+    }).collect();
+    let mut board = Board::new("arena".into(), seats);
     board.fighters = (1..=5).map(Fighter).collect();
     board.bench = (6..=10).map(Fighter).collect();
     board.stage = Stage::Play;
@@ -148,10 +151,12 @@ fn seats_and_components_match_the_box() {
 #[test]
 fn deterministic_fallback_completes_each_player_count_in_both_modes() {
     fn game(n: u32, bribe: bool, seed: u64) -> (Value, u64) {
-        let mut b = Board::decode(init(players(n)).unwrap().data).unwrap();
         let mut rng = Seed(seed);
-        let mut events = vec![];
-        b.start(bribe, &mut rng, &mut events);
+        let out = CheatyMages.init_game(InitGameInput {
+            room_id: "arena".into(), config: json!({"bribe":bribe}), players: players(n), rng_seed: seed,
+        }, &mut rng).unwrap();
+        let mut b = Board::decode(out.state.data).unwrap();
+        let mut events = out.events;
         assert_eq!(
             b.mages[0].hand.len(),
             match n {

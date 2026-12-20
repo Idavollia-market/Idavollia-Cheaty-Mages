@@ -105,7 +105,6 @@ impl Board {
     fn summary(&self) -> String {
         let actor = &self.seats[self.active].display_name;
         match self.stage {
-            Stage::Setup => self.note.clone(),
             Stage::Bet => {
                 format!("{actor}秘密选择 1 至 3 张票。独押双奖，双押原奖，三押半奖进位。")
             }
@@ -258,7 +257,7 @@ impl Board {
             .enumerate()
             .map(|(i, m)| {
                 let mut badges = Vec::new();
-                if self.stage != Stage::Setup && i == self.starter {
+                if i == self.starter {
                     badges.push(TableBadge {
                         label: "先手".into(),
                         tone: BadgeTone::Accent,
@@ -298,36 +297,6 @@ impl Board {
                 }
             })
             .collect();
-        if self.stage == Stage::Setup {
-            if menu("mode").is_some() {
-                let mut choices = Vec::new();
-                for (key, title, desc) in [
-                    (
-                        "standard",
-                        "标准规则",
-                        "从零金币开始，受裁判禁止的咒语不能施放。",
-                    ),
-                    (
-                        "bribe",
-                        "违规 OK",
-                        "每席起始两金币，每次可付两金币使用一张被禁的咒语。",
-                    ),
-                ] {
-                    let mut c = card(&format!("mode_{key}"), title);
-                    c.caption = Some(title.into());
-                    c.detail = Some(desc.into());
-                    c.pick = Some(pick("mode", "mode", json!(key)));
-                    choices.push(c);
-                }
-                zones.push(zone("rules", TableSlot::Choices, "本局规则", choices));
-            }
-            return UiDirective::TableScene {
-                center_note: None,
-                seats,
-                zones,
-            };
-        }
-
         let aim = menu("aim");
         let mut fighters = Vec::new();
         for (i, &f) in self.fighters.iter().enumerate() {
@@ -505,16 +474,14 @@ impl Board {
         };
         let mut ui = vec![self.scene(who, &menus)];
         let mut row = Vec::new();
-        if self.stage != Stage::Setup {
+        row.push(UiDirective::NamedSandboxPanel {
+            panel_id: "arena".into(),
+        });
+        // 押注或查账时打开押注簿；进入施法后只收起此面板，裁判席继续跟踪同一名斗士。
+        if self.stage == Stage::Bet || self.outcome.is_some() {
             row.push(UiDirective::NamedSandboxPanel {
-                panel_id: "arena".into(),
+                panel_id: "wagers".into(),
             });
-            // 押注或查账时打开押注簿；进入施法后只收起此面板，裁判席继续跟踪同一名斗士。
-            if self.stage == Stage::Bet || self.outcome.is_some() {
-                row.push(UiDirective::NamedSandboxPanel {
-                    panel_id: "wagers".into(),
-                });
-            }
         }
         if row.len() > 1 {
             ui.push(UiDirective::Row { children: row });

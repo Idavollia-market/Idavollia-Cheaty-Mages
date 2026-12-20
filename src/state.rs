@@ -57,7 +57,6 @@ impl Attached {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Stage {
-    Setup,
     Bet,
     Play,
     /// 持牌人私下选定牌张，确定最后一个目标时才扣费、移牌并公告。
@@ -76,7 +75,6 @@ pub(crate) enum Stage {
 impl Stage {
     pub fn key(self) -> &'static str {
         match self {
-            Self::Setup => "setup",
             Self::Bet => "bet",
             Self::Play => "play",
             Self::Aim { .. } => "aim",
@@ -162,7 +160,7 @@ impl Board {
             mages: vec![Mage::default(); seats.len()],
             seats,
             round: 1,
-            stage: Stage::Setup,
+            stage: Stage::Bet,
             starter: 0,
             active: 0,
             bribe: false,
@@ -178,7 +176,7 @@ impl Board {
             next_card: 1,
             next_place: 1,
             outcome: None,
-            note: "选择本局采用的裁判规则。".into(),
+            note: String::new(),
         }
     }
     pub fn decode(data: Value) -> Result<Self, AbiError> {

@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Move {
-    Mode(bool),
     Ticket(u8),
     SealBet,
     UndoBet,
@@ -105,15 +104,6 @@ impl Board {
         };
         let mut menus = Vec::new();
         match self.stage {
-            Stage::Setup => menus.push(Menu::choices(
-                "mode",
-                "选择规则",
-                "mode",
-                vec![
-                    (json!("standard"), Move::Mode(false)),
-                    (json!("bribe"), Move::Mode(true)),
-                ],
-            )),
             Stage::Bet => {
                 if !mage.tickets.is_empty() {
                     menus.push(Menu::button("seal_bet", "封存这些押注票", Move::SealBet));
@@ -263,7 +253,6 @@ impl Board {
         let seat = self.active;
         let actor = self.seats[seat].actor_id.clone();
         match cmd {
-            Move::Mode(bribe) => self.start(bribe, rng, events),
             Move::Ticket(n) => {
                 self.mages[seat].tickets.push(n);
                 events.push(private_event(

@@ -26,7 +26,7 @@ impl AtpPlugin for CheatyMages {
     fn init_game(
         &self,
         mut input: InitGameInput,
-        _rng: &mut impl PluginRng,
+        rng: &mut impl PluginRng,
     ) -> Result<InitGameOutput, AbiError> {
         input.players.retain(|p| p.player_type != PlayerType::Gm);
         input.players.sort_by_key(|p| p.seat_no);
@@ -70,14 +70,21 @@ impl AtpPlugin for CheatyMages {
                 )
             })
             .collect();
-        let board = Board::new(input.room_id, seats);
+        if !input.config.as_object().is_some_and(|fields| fields.keys().all(|key| key == "bribe")) {
+            return Err(AbiError::new("invalid_config", "房间规则格式无效或含未知选项"));
+        }
+        let mut board = Board::new(input.room_id, seats);
+        let bribe = input.config.get("bribe").map_or(Some(false), |v| v.as_bool())
+            .ok_or_else(|| AbiError::new("invalid_config", "违规 OK 必须为开关"))?;
+        let mut events = Vec::new();
+        board.start(bribe, rng, &mut events);
         Ok(InitGameOutput {
             state: PluginState {
                 data: board.encode()?,
                 phase: board.phase(),
                 identities,
             },
-            events: Vec::new(),
+            events,
         })
     }
     fn project_view(&self, input: ProjectViewInput) -> Result<ProjectedView, AbiError> {

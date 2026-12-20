@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "bribe"
+  ],
+  "properties": {
+    "bribe": {
+      "type": "boolean",
+      "title": "违规 OK",
+      "description": "默认使用标准规则，从 0 金币开始。开启后每人起始 2 金币，可支付 2 金币施放被裁判禁止的咒语。",
+      "default": false
+    }
+  }
+}
