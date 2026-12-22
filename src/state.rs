@@ -50,9 +50,6 @@ impl Attached {
     pub fn known(&self, seat: usize) -> bool {
         self.known_by & (1 << seat) != 0
     }
-    pub fn anchor(&self) -> String {
-        format!("table-spell-{}", self.serial)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

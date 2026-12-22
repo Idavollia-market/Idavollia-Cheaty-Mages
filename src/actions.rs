@@ -52,7 +52,7 @@ impl Menu {
             options,
         }
     }
-    pub fn allowed(&self) -> AllowedAction {
+    pub fn allowed(&self, board: &Board) -> AllowedAction {
         let schema = if let Some(field) = self.field {
             let values: Vec<_> = self.options.iter().map(|(v, _)| v).collect();
             let ty = if values[0].is_number() {
@@ -69,14 +69,20 @@ impl Menu {
                 _ => "目标",
             };
             let mut property = json!({"title":title,"type":ty,"enum":values});
-            // 同一牌可施放或弃掉查验。原生浮条用选项标题显示牌名，不暴露内部手牌编号。
-            if self.key == "cast" {
-                property["oneOf"] = Value::Array(self.options.iter().filter_map(|(value, cmd)| {
-                    if let Move::Prepare(card, _) = cmd {
-                        Some(json!({"const":value,"title":card.spell.def().name}))
-                    } else {
-                        None
-                    }
+            // 面板和原生浮条共用目标名称。暗咒可选，但不公开其牌名。
+            if matches!(field, "card_id" | "spell" | "swap") {
+                property["oneOf"] = Value::Array(self.options.iter().map(|(value, cmd)| {
+                    let title = match *cmd {
+                        Move::Prepare(card, _) | Move::Discard(card) => card.spell.def().name.into(),
+                        Move::Aim(Choice::At(Target::Spell(id))) => {
+                            let p = board.attachment(id).expect("可选咒语");
+                            let name = if p.hidden() { "暗置赋予" } else { p.spell.def().name };
+                            format!("{} · #{id} {name}", board.target_label(p.target))
+                        }
+                        Move::Aim(choice) => choice.label(board),
+                        _ => unreachable!(),
+                    };
+                    json!({"const":value,"title":title})
                 }).collect());
             }
             json!({"type":"object","properties":{(field):property},"required":[field],"additionalProperties":false})

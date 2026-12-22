@@ -248,29 +248,27 @@ fn single_arena_keeps_standard_actions_available() {
     b.stage = Stage::Bet;
     let player = viewer("p1", ViewerAccess::Player);
     let spectator = viewer("guest", ViewerAccess::Spectator);
-    let panel = |id: &str| UiDirective::TablePanel {
-        panel_id: id.into(),
-    };
+    let panel = UiDirective::NamedSandboxPanel { panel_id: "arena".into() };
     for (who, acts) in [(&player, true), (&spectator, false)] {
         let view = b.project(who);
+        assert_eq!(view.ui_directives[0], panel);
+        assert_eq!(serde_json::to_value(&view.ui_directives[0]).unwrap(),
+                   json!({"component":"sandbox_panel","panel_id":"arena"}));
+        assert_eq!(view.public_state["arena"].as_array().unwrap().len(), 5);
+        assert_eq!(view.public_state["arena"][0]["asset_id"], b.fighters[0].def().key);
+        assert_eq!(view.public_state["judge"]["asset_id"], b.judge.unwrap().card().0);
         assert_eq!(!view.allowed_actions.is_empty(), acts);
-        assert_eq!(
-            view.ui_directives[1],
-            panel("arena")
-        );
-        let UiDirective::TableScene { zones, .. } = &view.ui_directives[0] else {
-            panic!("免装席位应有通栏牌桌");
-        };
-        let fighter = &zones.iter().find(|z| z.id == "arena").unwrap().cards[0];
-        assert_eq!(fighter.pick.is_some(), acts);
-        assert_eq!(view.ui_directives.iter().filter(|d| matches!(d, UiDirective::TablePanel { .. })).count(), 1);
-        assert!(zones.iter().find(|z| z.id == "arena").unwrap().cards.iter().all(|c| c.caption.as_deref().unwrap().chars().count() <= 7));
         if acts {
-            let pick = fighter.pick.as_ref().unwrap();
-            let cmd = action(&pick.action_type, json!({(&pick.field): pick.value}));
+            let hand = &view.private_state["hand"][0];
+            let UiDirective::SecretDrawer { entries, .. } = &view.ui_directives[1] else {
+                panic!("缺少本席底牌");
+            };
+            assert_eq!(entries[0].asset_id.as_deref(), Some("arrow"));
+            assert_eq!(entries[0].content, b.mages[0].hand[0].spell.detail());
+            assert_eq!(hand["card_id"], b.mages[0].hand[0].key());
+            let cmd = action("ticket", json!({"fighter":view.public_state["arena"][0]["number"]}));
             assert!(b.parse("p1", &cmd).is_ok());
         } else {
-            assert!(view.allowed_actions.is_empty());
             assert_eq!(view.private_state, json!({}));
         }
     }
@@ -280,10 +278,10 @@ fn single_arena_keeps_standard_actions_available() {
         play(&mut b, "seal_bet", json!({}));
     }
     assert_eq!(b.stage, Stage::Play);
-    assert_eq!(b.project(&spectator).ui_directives[1..], [panel("arena")]);
+    assert_eq!(b.project(&spectator).ui_directives, [panel.clone()]);
     assert_eq!(
-        b.project(&player).ui_directives[1],
-        panel("arena")
+        b.project(&player).ui_directives[0],
+        panel
     );
 
     let hidden = b.attach(spell("giant"), Target::Fighter(2));
@@ -299,9 +297,32 @@ fn single_arena_keeps_standard_actions_available() {
         json!([[1], [2], [3]])
     );
     assert_eq!(
-        result.ui_directives[1],
-        panel("arena")
+        result.ui_directives[0],
+        panel
     );
+}
+
+#[test]
+fn aim_labels_preserve_private_choices_without_a_standard_table() {
+    let mut b = arena();
+    let me = viewer("p1", ViewerAccess::Player);
+    // 由另一席放置暗咒，施放解咒的玩家尚未查验它。
+    b.active = 1;
+    let hidden = b.attach(spell("giant"), Target::Fighter(2));
+    b.active = 0;
+    prepare(&mut b, "dispel");
+    let view = b.project(&me);
+    let choice = &view.allowed_actions[0].payload_schema["properties"]["spell"]["oneOf"][0];
+    assert_eq!(choice["const"], hidden);
+    assert!(choice["title"].as_str().unwrap().contains("暗置赋予"));
+    assert!(!serde_json::to_string(&view).unwrap().contains("巨大化"));
+    play(&mut b, "cancel", json!({}));
+    b.mages[0].tickets = vec![3];
+    prepare(&mut b, "forgery");
+    let view = b.project(&me);
+    let swap = &view.allowed_actions[0].payload_schema["properties"]["swap"]["oneOf"][0];
+    assert_eq!(swap, &json!({"const":"3>1","title":"撤回 3 号票，改押 1 号"}));
+    assert!(!serde_json::to_string(&b.project(&viewer("p2", ViewerAccess::Player))).unwrap().contains("3>1"));
 }
 
 #[test]
@@ -612,7 +633,7 @@ fn fee_is_private_and_only_spent_when_cast_resolves() {
 }
 
 #[test]
-fn standard_table_can_finish_without_sandbox_at_both_seat_limits() {
+fn panel_and_native_actions_can_finish_at_both_seat_limits() {
     for n in [3, 6] {
         let mut b = Board::decode(init(players(n)).unwrap().data).unwrap();
         // 六人连续查验时，选牌和选择目标各占一步，三场需要 128 步。
@@ -620,23 +641,26 @@ fn standard_table_can_finish_without_sandbox_at_both_seat_limits() {
             if b.stage == Stage::Over { break; }
             let actor = b.seats[b.active].actor_id.clone();
             let v = b.project(&viewer(&actor, ViewerAccess::Player));
-            let UiDirective::TableScene { zones, .. } = &v.ui_directives[0] else { panic!("缺少回退牌桌") };
+            assert!(matches!(v.ui_directives.first(), Some(UiDirective::NamedSandboxPanel { panel_id }) if panel_id == "arena"));
+            assert!(!v.ui_directives.iter().any(|d| matches!(d, UiDirective::TableScene { .. })));
             let has = |key: &str| v.allowed_actions.iter().any(|a| a.action_type == key);
-            let hand = zones.iter().find(|z| z.id == "hand");
-            if let Some(zone) = hand {
-                assert_eq!(zone.slot, TableSlot::Hand);
-                assert!(zone.cards.iter().all(|c| c.caption.is_none()));
+            let hand = v.private_state["hand"].as_array();
+            let entries = v.ui_directives.iter().find_map(|d| match d {
+                UiDirective::SecretDrawer { entries, .. } => Some(entries),
+                _ => None,
+            }).unwrap();
+            for (i, held) in b.mages[b.active].hand.iter().enumerate() {
+                assert_eq!(hand.unwrap()[i]["card_id"], held.key());
+                assert_eq!(entries[i].asset_id.as_deref(), Some(held.spell.def().key));
+                assert_eq!(entries[i].label, held.spell.def().name);
             }
             let (kind, payload) = match b.stage {
                 Stage::Bet if !has("seal_bet") => {
-                    let p = zones.iter().find(|z| z.id == "arena").unwrap().cards[0].pick.as_ref().unwrap();
-                    ("ticket", json!({"fighter":p.value}))
+                    ("ticket", json!({"fighter":v.public_state["arena"][0]["number"]}))
                 }
                 Stage::Bet => ("seal_bet", json!({})),
-                Stage::Play if has("scout") && hand.unwrap().cards.len() > 4 => {
-                    let p = hand.unwrap().cards[0].pick.as_ref().unwrap();
-                    assert!(zones.iter().any(|z| z.drops.iter().flatten().any(|d| d.action_type == "scout")));
-                    ("scout", json!({"card_id":p.value}))
+                Stage::Play if has("scout") && hand.is_some_and(|cards| cards.len() > 4) => {
+                    ("scout", json!({"card_id":hand.unwrap()[0]["card_id"]}))
                 }
                 Stage::Aim { .. } => ("aim", json!({"fighter":1})),
                 Stage::Play => ("pass", json!({})),

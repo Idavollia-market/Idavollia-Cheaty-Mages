@@ -129,8 +129,6 @@ pub enum UiDirective {
     /// 挂载具名入口，在线格式沿用 sandbox_panel。
     #[serde(rename(serialize = "sandbox_panel", deserialize = "named_sandbox_panel"))]
     NamedSandboxPanel { panel_id: String },
-    /// 为接管标准桌的具名面板预留首帧，面板仍需在就绪时确认接管。
-    TablePanel { panel_id: String },
     /// 显示当前阶段的头图、轮次和公开摘要。
     PhaseHero,
     /// 以列表显示公开席位和当前动作的目标选择状态。
@@ -183,12 +181,6 @@ pub enum UiDirective {
 
 impl Serialize for UiDirective {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if let Self::TablePanel { panel_id } = self {
-            return serde_json::json!({
-                "component": "sandbox_panel", "panel_id": panel_id, "replaces_table": true
-            })
-            .serialize(serializer);
-        }
         Self::serialize(self, serializer)
     }
 }
@@ -196,13 +188,15 @@ impl Serialize for UiDirective {
 impl<'de> Deserialize<'de> for UiDirective {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut value = Value::deserialize(deserializer)?;
-        if value["component"] == "sandbox_panel" && !value["panel_id"].is_null() {
-            let kind = if value["replaces_table"] == true {
-                "table_panel"
-            } else {
-                "named_sandbox_panel"
-            };
-            value["component"] = Value::String(kind.into());
+        if value["component"] == "sandbox_panel" {
+            if value.get("replaces_table").is_some() {
+                return Err(serde::de::Error::custom(
+                    "sandbox_panel 不支持 replaces_table，请删除该字段，按需下发 table_scene",
+                ));
+            }
+            if !value["panel_id"].is_null() {
+                value["component"] = Value::String("named_sandbox_panel".into());
+            }
         }
         Self::deserialize(value).map_err(serde::de::Error::custom)
     }

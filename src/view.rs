@@ -1,69 +1,13 @@
 //! 各席位的竞技场、手牌与秘密抽屉。公开投影只使用已亮牌面和独立的桌面位置号。
 
 use crate::{
-    actions::{Menu, Move},
-    cards::{Effect, Spell},
-    effects::Choice,
-    state::{Attached, Board, Stage, Target},
+    cards::Effect,
+    state::{Board, Stage, Target},
 };
 use alloc::{format, string::String, vec, vec::Vec};
 use plugin_sdk::abi::*;
 use serde_json::{Value, json};
 
-fn card(asset: &str, alt: impl Into<String>) -> TableCard {
-    TableCard {
-        instance_id: None,
-        asset_id: asset.into(),
-        alt: alt.into(),
-        caption: None,
-        detail: None,
-        detail_placement: None,
-        face_down: false,
-        pick: None,
-    }
-}
-fn zone(id: &str, slot: TableSlot, label: impl Into<String>, cards: Vec<TableCard>) -> TableZone {
-    TableZone {
-        id: id.into(),
-        slot,
-        label: label.into(),
-        when_field: None,
-        count: None,
-        order_field: None,
-        cards,
-        drops: None,
-        tokens: None,
-    }
-}
-fn pick(key: &str, field: &str, value: Value) -> TablePick {
-    TablePick {
-        action_type: key.into(),
-        field: field.into(),
-        value,
-        requires: vec![],
-        target_ids: vec![],
-        primary: true,
-        await_drop: None,
-        hint: None,
-        confirm: Some(true),
-    }
-}
-fn drop_card(key: &str, label: &str) -> TableDrop {
-    TableDrop {
-        action_type: key.into(),
-        carry_from_field: "card_id".into(),
-        label: label.into(),
-        target_field: None,
-        target_ids: None,
-        confirm: Some(true),
-    }
-}
-fn face(spell: Spell) -> TableCard {
-    let info = spell.def();
-    let mut c = card(info.key, info.name);
-    c.detail = Some(spell.detail());
-    c
-}
 fn ticket_text(tickets: &[u8]) -> String {
     tickets
         .iter()
@@ -124,7 +68,7 @@ impl Board {
         let revealed = self.outcome.is_some();
         let arena:Vec<_>=self.fighters.iter().enumerate().map(|(i,f)|{
             let n=(i+1) as u8;let line=self.display_line(n);
-            json!({"number":n,"name":f.def().name,"base":f.0,"undead":f.undead(),"visible_strength":line.strength,"visible_mana":line.mana,"visible_prize":line.prize,"ruling":line.ruling.name()})
+            json!({"number":n,"asset_id":f.def().key,"name":f.def().name,"base":f.0,"undead":f.undead(),"visible_strength":line.strength,"visible_mana":line.mana,"visible_prize":line.prize,"ruling":line.ruling.name()})
         }).collect();
         let placed: Vec<_> = self
             .placed
@@ -147,7 +91,7 @@ impl Board {
             .collect();
         let mages:Vec<_>=self.mages.iter().enumerate().map(|(i,m)|json!({"actor_id":self.seats[i].actor_id,
             "gold":m.gold,"hand_count":m.hand.len(),"ticket_count":self.ticket_count(i),"passed":m.passed})).collect();
-        let judge=self.judge.map(|j|json!({"name":j.card().1,"rule":j.detail(self.sample_class()),"sample_class":self.sample_class().map(|c|c.name()),
+        let judge=self.judge.map(|j|json!({"asset_id":j.card().0,"name":j.card().1,"rule":j.detail(self.sample_class()),"sample_class":self.sample_class().map(|c|c.name()),
             "confused":self.has_effect(Target::Judge,Effect::Confusion)}));
         let mut data = json!({"summary":self.summary(),"bribe_rule":self.bribe,"judge":judge,"arena":arena,"spells":placed,"mages":mages,
             "deck_count":self.stock.len(),"discards":self.discard.iter().map(|c|c.def().name).collect::<Vec<_>>(),
@@ -210,6 +154,15 @@ impl Board {
             .filter(|(i, _)| who.is_none_or(|id| id == *i))
         {
             let name = &self.seats[i].display_name;
+            // 玩家视角的前若干项与 private_state.hand 逐张对应，复用抽屉里的授权牌面。
+            for held in &m.hand {
+                let s = held.spell.def();
+                entries.push(SecretEntry {
+                    label: if who.is_some() { s.name.into() } else { format!("{name} · {}", s.name) },
+                    content: held.spell.detail(),
+                    asset_id: Some(s.key.into()),
+                });
+            }
             if !m.tickets.is_empty() {
                 entries.push(SecretEntry {
                     label: format!("{name}的押注"),
@@ -217,14 +170,36 @@ impl Board {
                     asset_id: Some(format!("ticket_{}", m.tickets[0])),
                 });
             }
-            for held in &m.hand {
-                let s = held.spell.def();
-                entries.push(SecretEntry {
-                    label: format!("{name} · {}", s.name),
-                    content: held.spell.detail(),
-                    asset_id: Some(s.key.into()),
-                });
+        }
+        // 免装玩家通过底牌抽屉查看局况，暗咒只列公开位置和编号。
+        if who.is_some() {
+            let mut lines = vec![self.summary()];
+            if let Some(j) = self.judge {
+                let status = if self.has_effect(Target::Judge, Effect::Confusion) {
+                    "（混乱，暂停魔力裁定）"
+                } else {
+                    ""
+                };
+                lines.push(format!("{}{} · {}", j.card().1, status, j.detail(self.sample_class())));
             }
+            for n in 1..=5 {
+                let line = self.display_line(n);
+                lines.push(format!("{} · 强度 {} 魔力 {} 奖金 {}",
+                    self.target_label(Target::Fighter(n)), line.strength, line.mana, line.prize));
+            }
+            for p in &self.placed {
+                let name = if p.hidden() && self.outcome.is_none() { "暗咒" } else { p.spell.def().name };
+                lines.push(format!("#{} {} · {}", p.serial, name, self.target_label(p.target)));
+            }
+            for (i, mage) in self.mages.iter().enumerate() {
+                lines.push(format!("{} · {} 金币 {} 手牌 {} 票{}", self.seats[i].display_name,
+                    mage.gold, mage.hand.len(), self.ticket_count(i), if mage.passed { " 已放弃" } else { "" }));
+            }
+            entries.push(SecretEntry {
+                label: "竞技场概览".into(),
+                content: lines.join("\n"),
+                asset_id: None,
+            });
         }
         for p in self
             .placed
@@ -239,242 +214,6 @@ impl Board {
         }
         entries
     }
-    fn table_spell(&self, p: &Attached) -> TableCard {
-        let hidden = p.hidden() && self.outcome.is_none();
-        let mut c = if hidden {
-            card("back", "暗置赋予")
-        } else {
-            face(p.spell)
-        };
-        c.caption = Some(format!(
-            "{} · #{} {}",
-            self.target_label(p.target),
-            p.serial,
-            c.alt
-        ));
-        c.face_down = hidden;
-        c.instance_id = Some(p.anchor());
-        c
-    }
-    fn scene(&self, who: Option<usize>, menus: &[Menu]) -> UiDirective {
-        let menu = |key: &str| menus.iter().find(|m| m.key == key);
-        let mut zones = Vec::new();
-        let seats = self
-            .mages
-            .iter()
-            .enumerate()
-            .map(|(i, m)| {
-                let mut badges = Vec::new();
-                if i == self.starter {
-                    badges.push(TableBadge {
-                        label: "先手".into(),
-                        tone: BadgeTone::Accent,
-                    });
-                }
-                if m.passed {
-                    badges.push(TableBadge {
-                        label: "已放弃".into(),
-                        tone: BadgeTone::Neutral,
-                    });
-                }
-                let tickets = self.ticket_count(i);
-                let shown = if let Some(outcome) = &self.outcome {
-                    outcome.tickets[i]
-                        .iter()
-                        .map(|n| card(&format!("ticket_{n}"), format!("押注 {n} 号")))
-                        .collect()
-                } else {
-                    (0..tickets)
-                        .map(|_| {
-                            let mut c = card("ticket_back", "已封存的押注票");
-                            c.face_down = true;
-                            c
-                        })
-                        .collect()
-                };
-                TableSeat {
-                    actor_id: self.seats[i].actor_id.clone(),
-                    status: format!("{} 金币 · {} 手牌", m.gold, m.hand.len()),
-                    badges,
-                    dimmed: m.passed && self.outcome.is_none(),
-                    concealed: m.hand.len() as u32,
-                    back_asset: Some("back".into()),
-                    token_asset: Some("coin".into()),
-                    shown,
-                    tokens: None,
-                }
-            })
-            .collect();
-        let aim = menu("aim");
-        let mut fighters = Vec::new();
-        for (i, &f) in self.fighters.iter().enumerate() {
-            let n = i as u8 + 1;
-            let t = Target::Fighter(n);
-            let line = self.display_line(n);
-            let count = self
-                .placed
-                .iter()
-                .filter(|p| p.hidden() && self.root_target(p) == t)
-                .count();
-            let mut c = card(f.def().key, self.target_label(t));
-            c.instance_id = Some(format!("fighter-{n}"));
-            let mark = if self.outcome.as_ref().is_some_and(|o| o.winner == Some(n)) {
-                " · 胜"
-            } else if self.outcome.is_some() {
-                match line.ruling {
-                    crate::cards::Ruling::Eject => " · 退场",
-                    crate::cards::Ruling::Dispel => " · 解除",
-                    _ => "",
-                }
-            } else {
-                ""
-            };
-            // 牌图已有印刷名称。统一使用编号和强度，将变长的裁定移至详情。
-            c.caption = Some(format!("{n} · {}", line.strength));
-            c.alt = format!("{n}号 {} · 强度 {}{mark}", f.def().name, line.strength);
-            let spells = if self.outcome.is_none() {
-                format!("暗咒 {count} 张")
-            } else if line.revealed.is_empty() {
-                "无附咒".into()
-            } else {
-                format!("亮牌：{}", line.revealed.join("、"))
-            };
-            c.detail = Some(format!(
-                "{} · 强度 {}{mark}，印刷强度 {}，{}魔力 {}，奖金 {}，{spells}。{}",
-                f.def().name, line.strength,
-                f.0,
-                if self.outcome.is_some() { "" } else { "明面" },
-                line.mana,
-                line.prize,
-                if f.undead() {
-                    "不死族反转强度修正。"
-                } else {
-                    ""
-                }
-            ));
-            for m in [menu("ticket"), aim]
-                .into_iter()
-                .flatten()
-                .filter(|m| m.field == Some("fighter"))
-            {
-                if m.options.iter().any(|(v, _)| v == &json!(n)) {
-                    c.pick = Some(pick(m.key, "fighter", json!(n)));
-                }
-            }
-            fighters.push(c);
-        }
-        zones.push(zone(
-            "arena",
-            TableSlot::Center,
-            "竞技场 · 编号与强度",
-            fighters,
-        ));
-        if let Some(j) = self.judge {
-            let mut c = card(j.card().0, j.card().1);
-            c.instance_id = Some("arena-judge".into());
-            c.caption = Some(j.detail(self.sample_class()));
-            c.detail = Some(j.detail(self.sample_class()));
-            if self.has_effect(Target::Judge, Effect::Confusion) {
-                c.caption = Some("混乱 · 不作魔力裁定".into());
-            }
-            zones.push(zone("judge", TableSlot::Center, j.card().1, vec![c]));
-        }
-        let mut field = zone(
-            "field",
-            TableSlot::Pile,
-            "在场咒语",
-            self.placed.iter().map(|p| self.table_spell(p)).collect(),
-        );
-        if menu("cast").is_some() {
-            field.drops = Some(vec![drop_card("cast", "施放所选咒语")]);
-        }
-        zones.push(field);
-        let mut discard = zone(
-            "discard",
-            TableSlot::Pile,
-            "公开弃牌",
-            self.discard.iter().map(|&s| face(s)).collect(),
-        );
-        if menu("scout").is_some() {
-            discard.drops = Some(vec![drop_card("scout", "弃牌查验斗士")]);
-        }
-        zones.push(discard);
-
-        if let Some(m) = aim.filter(|m| matches!(m.field, Some("spell" | "swap"))) {
-            let mut options = Vec::new();
-            for (value, cmd) in &m.options {
-                let Move::Aim(choice) = *cmd else { continue };
-                let mut c = match choice {
-                    Choice::At(Target::Spell(id)) => {
-                        self.table_spell(self.attachment(id).expect("可选咒语"))
-                    }
-                    Choice::Swap(_, new) => {
-                        let mut c = card(&format!("ticket_{new}"), choice.label(self));
-                        c.caption = Some(c.alt.clone());
-                        c
-                    }
-                    _ => continue,
-                };
-                c.instance_id = None;
-                c.pick = Some(pick("aim", m.field.unwrap(), value.clone()));
-                options.push(c);
-            }
-            zones.push(zone("aim-options", TableSlot::Choices, m.label, options));
-        }
-        if let Some(i) = who {
-            let m = &self.mages[i];
-            let hand = m
-                .hand
-                .iter()
-                .map(|&held| {
-                    let mut c = face(held.spell);
-                    c.instance_id = Some(held.key());
-                    if menu("scout").is_some() {
-                        let mut p = pick("scout", "card_id", json!(held.key()));
-                        p.await_drop = Some(true);
-                        let hint = if !self.playable(held) {
-                            "可弃掉此牌查验；当前不能施放。"
-                        } else if self.cast_cost(held.spell) == Some(2) {
-                            "施放需付 2 金币；也可弃牌查验。"
-                        } else {
-                            "点在场咒语区施放，或点弃牌堆查验。"
-                        };
-                        p.hint = Some(hint.into());
-                        c.pick = Some(p);
-                    } else if menu("discard").is_some() {
-                        c.pick = Some(pick("discard", "card_id", json!(held.key())));
-                    }
-                    c
-                })
-                .collect();
-            let label = if self.stage == Stage::Bet && !m.tickets.is_empty() {
-                format!("我的手牌 · 已选 {}", ticket_text(&m.tickets))
-            } else if let Stage::Aim { card, scout, .. } = self.stage
-                && i == self.active
-            {
-                format!(
-                    "{} · {}",
-                    card.spell.def().name,
-                    if scout {
-                        "选择查验对象"
-                    } else {
-                        "选择目标"
-                    }
-                )
-            } else {
-                "我的咒语".into()
-            };
-            // 专用手牌槽支持瞄准和放大，原画已有牌名。
-            if !m.hand.is_empty() {
-                zones.push(zone("hand", TableSlot::Hand, label, hand));
-            }
-        }
-        UiDirective::TableScene {
-            center_note: None,
-            seats,
-            zones,
-        }
-    }
     pub fn project(&self, v: &ViewerContext) -> ProjectedView {
         let who = self.viewer_seat(v);
         let menus = if who == Some(self.active) {
@@ -482,9 +221,7 @@ impl Board {
         } else {
             vec![]
         };
-        let mut ui = vec![self.scene(who, &menus)];
-        // 提前声明竞技场接管，免装和加载失败时仍可使用标准牌桌。
-        ui.push(UiDirective::TablePanel { panel_id: "arena".into() });
+        let mut ui = vec![UiDirective::NamedSandboxPanel { panel_id: "arena".into() }];
         if let Some(m) = menus.iter().find(|m| m.field == Some("target_id")) {
             ui.push(UiDirective::TargetSelector {
                 action_type: m.key.into(),
@@ -516,7 +253,7 @@ impl Board {
             players: self.seats.clone(),
             public_state: self.public_state(),
             private_state: self.private_state(v),
-            allowed_actions: menus.iter().map(Menu::allowed).collect(),
+            allowed_actions: menus.iter().map(|menu| menu.allowed(self)).collect(),
             ui_directives: ui,
         }
     }

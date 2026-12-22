@@ -62,12 +62,13 @@ function choose(type, field, value) {
   notice = ''
   latest = actions.update(type, { [field]: value })
 }
-function panelPick(card) {
-  const p = card.pick
-  if (p && legal(p.action_type, p.field, p.value)) return () => choose(p.action_type, p.field, p.value)
-}
-function cards(id) {
-  return view.ui_directives.find(d => d.component === 'table_scene')?.zones.find(z => z.id === id)?.cards || []
+// 目标值和文案来自本席合法动作，旁观和只读视角没有可选项。
+function aimOptions() {
+  const props = offer('aim')?.payload_schema?.properties
+  const field = props?.spell ? 'spell' : 'swap'
+  return (props?.[field]?.oneOf || []).map(option => ({
+    field, value: option.const, label: option.title
+  }))
 }
 function playerName(id) {
   return view.players.find(p => p.actor_id === id)?.display_name || ''
@@ -98,7 +99,7 @@ function roster(pub, me) {
   return node('header','',node('h1','','第 '+view.round_num+' 场 / 3　'+phases[view.phase]),players,
     box('tools', '牌库 '+pub.deck_count+' 张',pile))
 }
-function fighter(f, card, tickets, pub) {
+function fighter(f, tickets, pub) {
   const n = f.number
   const chosen = draft.payload?.fighter === n
   const result = pub.round_result
@@ -107,7 +108,15 @@ function fighter(f, card, tickets, pub) {
   const labels = line?.revealed || spells.map(s => s.down ? '暗咒 #'+s.place : s.name)
   const item = box('fighter')
   const title = box('label',node('em','',String(n)), text('name',f.name))
-  const img = face(card, panelPick(card), labels.join('、'))
+  const card = {
+    asset_id: f.asset_id, instance_id: 'fighter-'+n,
+    alt: n+'号 '+f.name+' · 强度 '+f.visible_strength,
+    detail: '印刷强度 '+f.base+'，魔力 '+f.visible_mana+'，奖金 '+f.visible_prize+
+      (f.undead ? '。不死族反转强度修正。' : '')+(result ? ' · '+f.ruling : '')
+  }
+  const action = view.phase === 'bet' ? 'ticket' : 'aim'
+  const pick = legal(action,'fighter',n) ? () => choose(action,'fighter',n) : null
+  const img = face(card, pick, labels.join('、'))
   if (labels.length) {
     const badge = button('attached','附咒 '+labels.length,() => inspect(card,labels.join('、')))
     const wrapper = box('art', img, badge)
@@ -137,7 +146,7 @@ function handCards(priv, hand) {
   for (const c of hand) {
     const id = c.instance_id
     const type = view.phase === 'play' ? mode : 'discard'
-    const fee = priv.hand?.find(h => h.card_id === id)?.fee
+    const fee = c.fee
     const selectable = legal(type,'card_id',id)
     const el = face(c,selectable ? () => choose(type,'card_id',id) : null,
       fee ? '施放需付 '+fee+' 金币' : offer('scout') && !selectable ? '不能施放，可切换弃牌查验' : '')
@@ -151,7 +160,7 @@ function handCards(priv, hand) {
 function instructions(pub,priv,hand) {
   const id = draft.payload?.card_id || priv.selected
   const card = hand.find(c => c.instance_id === id)
-  const fee = priv.hand?.find(c => c.card_id === id)?.fee
+  const fee = card?.fee
   const fighter = pub.arena.find(f => f.number === draft.payload?.fighter)
   const target = fighter ? fighter.number+' 号'+fighter.name : ''
   const tickets = priv.tickets || []
@@ -170,7 +179,7 @@ function instructions(pub,priv,hand) {
   if (view.phase === 'aim') {
     const label = offer('aim')?.label || '选择目标'
     const scout = label.includes('查验')
-    const who = target || playerName(draft.payload?.target_id) || cards('aim-options').find(c => c.pick && draft.payload?.[c.pick.field] === c.pick.value)?.caption
+    const who = target || playerName(draft.payload?.target_id) || aimOptions().find(o => draft.payload?.[o.field] === o.value)?.label
     const details = scout ? '弃掉此牌，私看目标全部暗咒' : (card?.detail || '')
     return [(scout ? '弃牌查验' : card?.alt || label)+' → '+(who || label), details+(!scout && fee ? ' · 需付 '+fee+' 金币' : '')]
   }
@@ -201,11 +210,9 @@ function options(pub, me) {
   if (me && legal('aim','target_id',me.actor_id)) {
     row.append(button('option','选择自己',() => choose('aim','target_id',me.actor_id)))
   }
-  for (const card of cards('aim-options')) {
-    const pick = panelPick(card)
-    if (!pick) continue
-    const selected = draft.payload?.[card.pick.field] === card.pick.value
-    row.append(button('option'+(selected?' selected':''),card.caption || card.alt,pick))
+  for (const {field,value,label} of aimOptions()) {
+    const selected = draft.payload?.[field] === value
+    row.append(button('option'+(selected?' selected':''),label,() => choose('aim',field,value)))
   }
   const spells = (pub.spells || []).filter(s => !s.fighter)
   if (spells.length) {
@@ -223,15 +230,20 @@ function render() {
   const priv = view.private_state || {}
   const me = pub.mages.find(m => m.actor_id === view.viewer_id)
   const tickets = priv.tickets || []
-  const hand = cards('hand')
-  const judge = cards('judge')[0]
+  // 仅本席有手牌实例。抽屉开头按同一顺序提供牌面，不读取后续押注和查验记录。
+  const entries = view.ui_directives.find(d => d.component === 'secret_drawer')?.entries || []
+  const hand = (priv.hand || []).map((c,i) => ({
+    instance_id:c.card_id, fee:c.fee, asset_id:entries[i].asset_id,
+    alt:entries[i].label, detail:entries[i].content
+  }))
+  const judge = { asset_id:pub.judge.asset_id, alt:pub.judge.name, instance_id:'arena-judge' }
   const rule = pub.judge.confused ? '混乱 · 不作魔力裁定，施法禁令仍有效' : pub.judge.rule
   const judgeBar = button('judge',picture(judge),() => inspect(judge,rule))
   judgeBar.dataset.instanceId = judge.instance_id
   judgeBar.append(node('strong','','裁判 · '+pub.judge.name),text('',rule))
   const arena = box('arena')
   arena.dataset.anchor = 'zone:arena'
-  cards('arena').forEach((c,i) => arena.append(fighter(pub.arena[i],c,tickets,pub)))
+  pub.arena.forEach(f => arena.append(fighter(f,tickets,pub)))
   const [title,detail] = instructions(pub,priv,hand)
   const info = box('hint'+(draft.action_type ? ' drafting':''),node('b','',title),text('',detail))
   info.setAttribute('role','status')
@@ -296,4 +308,4 @@ new ResizeObserver(() => {
   const height = Math.ceil(board.getBoundingClientRect().height) + 2
   if (height > 0) parent.postMessage({ type:'resize', height }, '*')
 }).observe(board)
-parent.postMessage({ type:'ready', replaces_table:true }, '*')
+parent.postMessage({ type:'ready' }, '*')
