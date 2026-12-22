@@ -60,7 +60,26 @@ impl Menu {
             } else {
                 "string"
             };
-            json!({"type":"object","properties":{(field):{"type":ty,"enum":values}},"required":[field],"additionalProperties":false})
+            let title = match field {
+                "fighter" => "斗士",
+                "card_id" => "手牌",
+                "target_id" => "玩家",
+                "spell" => "在场咒语",
+                "swap" => "换票",
+                _ => "目标",
+            };
+            let mut property = json!({"title":title,"type":ty,"enum":values});
+            // 同一牌可施放或弃掉查验。原生浮条用选项标题显示牌名，不暴露内部手牌编号。
+            if self.key == "cast" {
+                property["oneOf"] = Value::Array(self.options.iter().filter_map(|(value, cmd)| {
+                    if let Move::Prepare(card, _) = cmd {
+                        Some(json!({"const":value,"title":card.spell.def().name}))
+                    } else {
+                        None
+                    }
+                }).collect());
+            }
+            json!({"type":"object","properties":{(field):property},"required":[field],"additionalProperties":false})
         } else {
             json!({"type":"object","properties":{},"additionalProperties":false})
         };

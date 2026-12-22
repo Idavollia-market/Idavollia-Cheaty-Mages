@@ -170,7 +170,6 @@ fn deterministic_fallback_completes_each_player_count_in_both_modes() {
             let count = b.stock.len()
                 + b.discard.len()
                 + b.placed.len()
-                + usize::from(b.sample.is_some())
                 + b.mages.iter().map(|m| m.hand.len()).sum::<usize>();
             assert_eq!(count, 72);
             let id = &b.seats[b.active].actor_id;
@@ -234,6 +233,7 @@ fn judges_apply_printed_limits_and_independent_cast_bans() {
         (b.judge, b.sample_class()),
         (Some(Judge::Fickle), Some(Class::Enchant))
     );
+    assert!(b.discard.contains(&spell("giant")));
     let j = b
         .project(&viewer("guest", ViewerAccess::Spectator))
         .public_state["judge"]
@@ -243,7 +243,7 @@ fn judges_apply_printed_limits_and_independent_cast_bans() {
 }
 
 #[test]
-fn named_panels_follow_betting_and_keep_standard_actions_available() {
+fn single_arena_keeps_standard_actions_available() {
     let mut b = arena();
     b.stage = Stage::Bet;
     let player = viewer("p1", ViewerAccess::Player);
@@ -253,17 +253,18 @@ fn named_panels_follow_betting_and_keep_standard_actions_available() {
     };
     for (who, acts) in [(&player, true), (&spectator, false)] {
         let view = b.project(who);
-        let expected = vec![panel("arena"), panel("wagers")];
         assert_eq!(!view.allowed_actions.is_empty(), acts);
         assert_eq!(
             view.ui_directives[1],
-            UiDirective::Row { children: expected }
+            panel("arena")
         );
         let UiDirective::TableScene { zones, .. } = &view.ui_directives[0] else {
             panic!("免装席位应有通栏牌桌");
         };
         let fighter = &zones.iter().find(|z| z.id == "arena").unwrap().cards[0];
         assert_eq!(fighter.pick.is_some(), acts);
+        assert_eq!(view.ui_directives.iter().filter(|d| matches!(d, UiDirective::NamedSandboxPanel { .. })).count(), 1);
+        assert!(zones.iter().find(|z| z.id == "arena").unwrap().cards.iter().all(|c| c.caption.as_deref().unwrap().chars().count() <= 7));
         if acts {
             let pick = fighter.pick.as_ref().unwrap();
             let cmd = action(&pick.action_type, json!({(&pick.field): pick.value}));
@@ -299,9 +300,7 @@ fn named_panels_follow_betting_and_keep_standard_actions_available() {
     );
     assert_eq!(
         result.ui_directives[1],
-        UiDirective::Row {
-            children: vec![panel("arena"), panel("wagers")],
-        }
+        panel("arena")
     );
 }
 
@@ -568,4 +567,86 @@ fn malformed_and_foreign_actions_leave_state_intact() {
     play(&mut b, "cast", json!({"card_id":c.key()}));
     play(&mut b, "cancel", json!({}));
     assert_eq!(b.encode().unwrap(), original);
+}
+
+#[test]
+fn fickle_discard_can_be_redrawn_without_changing_judgement() {
+    let mut b = arena();
+    let mut rng = Seed(42);
+    b.judges = vec![Judge::Dreamer, Judge::Fickle];
+    b.stock = vec![spell("fireball")];
+    b.change_judge(&mut rng);
+    assert_eq!(b.discard, [spell("fireball")]);
+    assert_eq!(b.project(&viewer("guest", ViewerAccess::Spectator)).public_state["discards"], json!(["火球"]));
+    b.draw_hand(0, 1, &mut rng, &mut vec![]);
+    assert_eq!(b.mages[0].hand.last().unwrap().spell, spell("fireball"));
+    assert_eq!(b.sample_class(), Some(Class::Direct));
+    b.change_judge(&mut rng);
+    assert_eq!(b.sample_class(), None);
+    assert!(b.discard.is_empty());
+}
+
+#[test]
+fn fee_is_private_and_only_spent_when_cast_resolves() {
+    let mut b = arena();
+    b.judge = Some(Judge::Cool);
+    b.bribe = true;
+    b.mages[0].gold = 2;
+    let me = viewer("p1", ViewerAccess::Player);
+    let hand = b.project(&me).private_state["hand"].clone();
+    assert_eq!(hand[0]["fee"], 2);
+    assert!(!b.project(&viewer("p2", ViewerAccess::Player)).private_state.to_string().contains("fee"));
+    let card = json!({"card_id":hand[0]["card_id"]});
+    play(&mut b, "cast", card.clone());
+    assert_eq!(b.mages[0].gold, 2);
+    play(&mut b, "cancel", json!({}));
+    assert_eq!(b.mages[0].gold, 2);
+    let mut scout = b.clone();
+    play(&mut scout, "scout", card.clone());
+    play(&mut scout, "aim", json!({"fighter":2}));
+    assert_eq!(scout.mages[0].gold, 2);
+    play(&mut b, "cast", card);
+    let events = play(&mut b, "aim", json!({"fighter":2}));
+    assert_eq!(events.iter().filter(|e| e.event_type == "fee_paid").count(), 1);
+    assert_eq!(b.mages[0].gold, 0);
+}
+
+#[test]
+fn standard_table_can_finish_without_sandbox_at_both_seat_limits() {
+    for n in [3, 6] {
+        let mut b = Board::decode(init(players(n)).unwrap().data).unwrap();
+        // 六人连续查验时，选牌和选择目标各占一步，三场需要 128 步。
+        for _ in 0..160 {
+            if b.stage == Stage::Over { break; }
+            let actor = b.seats[b.active].actor_id.clone();
+            let v = b.project(&viewer(&actor, ViewerAccess::Player));
+            let UiDirective::TableScene { zones, .. } = &v.ui_directives[0] else { panic!("缺少回退牌桌") };
+            let has = |key: &str| v.allowed_actions.iter().any(|a| a.action_type == key);
+            let hand = zones.iter().find(|z| z.id == "hand");
+            if let Some(zone) = hand {
+                assert_eq!(zone.slot, TableSlot::Hand);
+                assert!(zone.cards.iter().all(|c| c.caption.is_none()));
+            }
+            let (kind, payload) = match b.stage {
+                Stage::Bet if !has("seal_bet") => {
+                    let p = zones.iter().find(|z| z.id == "arena").unwrap().cards[0].pick.as_ref().unwrap();
+                    ("ticket", json!({"fighter":p.value}))
+                }
+                Stage::Bet => ("seal_bet", json!({})),
+                Stage::Play if has("scout") && hand.unwrap().cards.len() > 4 => {
+                    let p = hand.unwrap().cards[0].pick.as_ref().unwrap();
+                    assert!(zones.iter().any(|z| z.drops.iter().flatten().any(|d| d.action_type == "scout")));
+                    ("scout", json!({"card_id":p.value}))
+                }
+                Stage::Aim { .. } => ("aim", json!({"fighter":1})),
+                Stage::Play => ("pass", json!({})),
+                Stage::Result => ("continue", json!({})),
+                Stage::Refill => ("draw", json!({})),
+                _ => unreachable!(),
+            };
+            assert!(has(kind));
+            play(&mut b, kind, payload);
+        }
+        assert_eq!(b.stage, Stage::Over);
+    }
 }

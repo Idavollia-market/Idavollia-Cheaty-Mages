@@ -125,7 +125,7 @@ pub(crate) struct Board {
     pub judges: Vec<Judge>,
     pub former_judges: Vec<Judge>,
     pub judge: Option<Judge>,
-    pub sample: Option<Spell>,
+    pub sample: Option<Class>,
     pub placed: Vec<Attached>,
     pub next_card: u32,
     pub next_place: u32,
@@ -219,7 +219,7 @@ impl Board {
         }
     }
     pub fn sample_class(&self) -> Option<Class> {
-        self.sample.map(|s| s.def().class)
+        self.sample
     }
     pub fn target_label(&self, target: Target) -> String {
         match target {
@@ -285,17 +285,19 @@ impl Board {
         if let Some(old) = self.judge.take() {
             self.former_judges.push(old);
         }
-        if let Some(sample) = self.sample.take() {
-            self.discard.push(sample);
-        }
+        self.sample = None;
         self.clear_target(Target::Judge);
         if self.judges.is_empty() {
             core::mem::swap(&mut self.former_judges, &mut self.judges);
             rng.shuffle(&mut self.judges);
         }
         self.judge = self.judges.pop();
-        if self.judge == Some(Judge::Fickle) {
-            self.sample = self.pop_spell(rng);
+        if self.judge == Some(Judge::Fickle)
+            && let Some(card) = self.pop_spell(rng)
+        {
+            // 判定牌立即公开弃置。洗回后，裁判仍按首次抽出的类别执法。
+            self.sample = Some(card.def().class);
+            self.discard.push(card);
         }
     }
     pub fn open_round(&mut self, rng: &mut impl PluginRng, events: &mut Vec<NewEvent>) {

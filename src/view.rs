@@ -169,7 +169,15 @@ impl Board {
         let hand: Vec<_> = m
             .hand
             .iter()
-            .map(|c| json!({"card_id":c.key(),"kind":c.spell.0}))
+            .map(|c| {
+                let mut entry = json!({"card_id":c.key(),"kind":c.spell.0});
+                if seat == self.active && matches!(self.stage, Stage::Play | Stage::Aim { .. })
+                    && self.cast_cost(c.spell) == Some(2) && self.playable(*c)
+                {
+                    entry["fee"] = json!(2);
+                }
+                entry
+            })
             .collect();
         let selected = if let Stage::Aim { card, .. } = self.stage {
             (self.active == seat).then(|| card.key())
@@ -321,7 +329,9 @@ impl Board {
             } else {
                 ""
             };
-            c.caption = Some(format!("{n}号 {} · {}{mark}", f.def().name, line.strength));
+            // 牌图已有印刷名称。统一使用编号和强度，将变长的裁定移至详情。
+            c.caption = Some(format!("{n} · {}", line.strength));
+            c.alt = format!("{n}号 {} · 强度 {}{mark}", f.def().name, line.strength);
             let spells = if self.outcome.is_none() {
                 format!("暗咒 {count} 张")
             } else if line.revealed.is_empty() {
@@ -330,7 +340,8 @@ impl Board {
                 format!("亮牌：{}", line.revealed.join("、"))
             };
             c.detail = Some(format!(
-                "印刷强度 {}，{}魔力 {}，奖金 {}，{spells}。{}",
+                "{} · 强度 {}{mark}，印刷强度 {}，{}魔力 {}，奖金 {}，{spells}。{}",
+                f.def().name, line.strength,
                 f.0,
                 if self.outcome.is_some() { "" } else { "明面" },
                 line.mana,
@@ -354,8 +365,8 @@ impl Board {
         }
         zones.push(zone(
             "arena",
-            TableSlot::Choices,
-            "竞技场 · 斗士与可见强度",
+            TableSlot::Center,
+            "竞技场 · 编号与强度",
             fighters,
         ));
         if let Some(j) = self.judge {
@@ -418,7 +429,6 @@ impl Board {
                 .map(|&held| {
                     let mut c = face(held.spell);
                     c.instance_id = Some(held.key());
-                    c.caption = Some(held.spell.def().name.into());
                     if menu("scout").is_some() {
                         let mut p = pick("scout", "card_id", json!(held.key()));
                         p.await_drop = Some(true);
@@ -454,9 +464,9 @@ impl Board {
             } else {
                 "我的咒语".into()
             };
-            // 竞技场最多同时展示八张手牌和五名斗士。候选区支持折行，并保留每张牌的独立飞牌锚点。
+            // 专用手牌槽支持瞄准和放大，原画已有牌名。
             if !m.hand.is_empty() {
-                zones.push(zone("hand", TableSlot::Choices, label, hand));
+                zones.push(zone("hand", TableSlot::Hand, label, hand));
             }
         }
         UiDirective::TableScene {
@@ -473,21 +483,8 @@ impl Board {
             vec![]
         };
         let mut ui = vec![self.scene(who, &menus)];
-        let mut row = Vec::new();
-        row.push(UiDirective::NamedSandboxPanel {
-            panel_id: "arena".into(),
-        });
-        // 押注或查账时打开押注簿；进入施法后只收起此面板，裁判席继续跟踪同一名斗士。
-        if self.stage == Stage::Bet || self.outcome.is_some() {
-            row.push(UiDirective::NamedSandboxPanel {
-                panel_id: "wagers".into(),
-            });
-        }
-        if row.len() > 1 {
-            ui.push(UiDirective::Row { children: row });
-        } else {
-            ui.extend(row);
-        }
+        // 仅在面板就绪时由宿主收起标准牌桌，免装和加载失败仍可操作。
+        ui.push(UiDirective::NamedSandboxPanel { panel_id: "arena".into() });
         if let Some(m) = menus.iter().find(|m| m.field == Some("target_id")) {
             ui.push(UiDirective::TargetSelector {
                 action_type: m.key.into(),
