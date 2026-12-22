@@ -248,7 +248,7 @@ fn single_arena_keeps_standard_actions_available() {
     b.stage = Stage::Bet;
     let player = viewer("p1", ViewerAccess::Player);
     let spectator = viewer("guest", ViewerAccess::Spectator);
-    let panel = |id: &str| UiDirective::NamedSandboxPanel {
+    let panel = |id: &str| UiDirective::TablePanel {
         panel_id: id.into(),
     };
     for (who, acts) in [(&player, true), (&spectator, false)] {
@@ -263,7 +263,7 @@ fn single_arena_keeps_standard_actions_available() {
         };
         let fighter = &zones.iter().find(|z| z.id == "arena").unwrap().cards[0];
         assert_eq!(fighter.pick.is_some(), acts);
-        assert_eq!(view.ui_directives.iter().filter(|d| matches!(d, UiDirective::NamedSandboxPanel { .. })).count(), 1);
+        assert_eq!(view.ui_directives.iter().filter(|d| matches!(d, UiDirective::TablePanel { .. })).count(), 1);
         assert!(zones.iter().find(|z| z.id == "arena").unwrap().cards.iter().all(|c| c.caption.as_deref().unwrap().chars().count() <= 7));
         if acts {
             let pick = fighter.pick.as_ref().unwrap();

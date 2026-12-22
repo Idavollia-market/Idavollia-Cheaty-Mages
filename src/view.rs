@@ -483,8 +483,8 @@ impl Board {
             vec![]
         };
         let mut ui = vec![self.scene(who, &menus)];
-        // 仅在面板就绪时由宿主收起标准牌桌，免装和加载失败仍可操作。
-        ui.push(UiDirective::NamedSandboxPanel { panel_id: "arena".into() });
+        // 提前声明竞技场接管，免装和加载失败时仍可使用标准牌桌。
+        ui.push(UiDirective::TablePanel { panel_id: "arena".into() });
         if let Some(m) = menus.iter().find(|m| m.field == Some("target_id")) {
             ui.push(UiDirective::TargetSelector {
                 action_type: m.key.into(),
