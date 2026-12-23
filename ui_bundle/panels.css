@@ -123,8 +123,11 @@ button.judge { width:100% }
  .hand .face { width:9.25vw }
  .guide { margin-block:.4vw .85vw }
 }
-/* iframe 高度随内容上报，只让宿主牌桌视口滚动，避免滚动条反复改变可用宽度。 */
+/* auto 模式下高度随内容上报，由宿主牌桌滚动；allocated 模式下铺满视口并内部滚动。 */
 html { overflow:hidden }
+html.allocated { height:100%; overflow:auto }
+html.allocated body { min-height:100% }
+html.allocated #board { min-height:100% }
 @media(min-width:1151px) and (max-width:1400px) {
  .arena { width:63vw; gap:2.55vw }
  .guide { margin-block:4px 10px }

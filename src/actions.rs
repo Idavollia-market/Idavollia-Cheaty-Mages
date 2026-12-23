@@ -70,21 +70,20 @@ impl Menu {
             };
             let mut property = json!({"title":title,"type":ty,"enum":values});
             // 面板和原生浮条共用目标名称。暗咒可选，但不公开其牌名。
-            if matches!(field, "card_id" | "spell" | "swap") {
-                property["oneOf"] = Value::Array(self.options.iter().map(|(value, cmd)| {
-                    let title = match *cmd {
-                        Move::Prepare(card, _) | Move::Discard(card) => card.spell.def().name.into(),
-                        Move::Aim(Choice::At(Target::Spell(id))) => {
-                            let p = board.attachment(id).expect("可选咒语");
-                            let name = if p.hidden() { "暗置赋予" } else { p.spell.def().name };
-                            format!("{} · #{id} {name}", board.target_label(p.target))
-                        }
-                        Move::Aim(choice) => choice.label(board),
-                        _ => unreachable!(),
-                    };
-                    json!({"const":value,"title":title})
-                }).collect());
-            }
+            property["oneOf"] = Value::Array(self.options.iter().map(|(value, cmd)| {
+                let title = match *cmd {
+                    Move::Ticket(n) => board.target_label(Target::Fighter(n)),
+                    Move::Prepare(card, _) | Move::Discard(card) => card.spell.def().name.into(),
+                    Move::Aim(Choice::At(Target::Spell(id))) => {
+                        let p = board.attachment(id).expect("可选咒语");
+                        let name = if p.hidden() { "暗置赋予" } else { p.spell.def().name };
+                        format!("{} · #{id} {name}", board.target_label(p.target))
+                    }
+                    Move::Aim(choice) => choice.label(board),
+                    _ => unreachable!(),
+                };
+                json!({"const":value,"title":title})
+            }).collect());
             json!({"type":"object","properties":{(field):property},"required":[field],"additionalProperties":false})
         } else {
             json!({"type":"object","properties":{},"additionalProperties":false})

@@ -221,20 +221,12 @@ impl Board {
         } else {
             vec![]
         };
-        let mut ui = vec![UiDirective::NamedSandboxPanel { panel_id: "arena".into() }];
-        if let Some(m) = menus.iter().find(|m| m.field == Some("target_id")) {
-            ui.push(UiDirective::TargetSelector {
-                action_type: m.key.into(),
-                target_ids: m
-                    .options
-                    .iter()
-                    .filter_map(|(v, _)| v.as_str().map(String::from))
-                    .collect(),
-                min_targets: 1,
-                max_targets: 1,
-                confirm: true,
-            });
-        }
+        let mut ui = vec![layout(
+            item(StageComponent::NamedSandboxPanel {
+                panel_id: "arena".into(),
+            })
+            .height(auto()),
+        )];
         if who.is_some() || Self::privileged(v) {
             ui.push(UiDirective::SecretDrawer {
                 entries: self.drawer(who),

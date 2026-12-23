@@ -248,12 +248,26 @@ fn single_arena_keeps_standard_actions_available() {
     b.stage = Stage::Bet;
     let player = viewer("p1", ViewerAccess::Player);
     let spectator = viewer("guest", ViewerAccess::Spectator);
-    let panel = UiDirective::NamedSandboxPanel { panel_id: "arena".into() };
+    let panel = layout(
+        item(StageComponent::NamedSandboxPanel {
+            panel_id: "arena".into(),
+        })
+        .height(auto()),
+    );
     for (who, acts) in [(&player, true), (&spectator, false)] {
         let view = b.project(who);
         assert_eq!(view.ui_directives[0], panel);
-        assert_eq!(serde_json::to_value(&view.ui_directives[0]).unwrap(),
-                   json!({"component":"sandbox_panel","panel_id":"arena"}));
+        assert_eq!(
+            serde_json::to_value(&view.ui_directives[0]).unwrap(),
+            json!({
+                "component": "layout",
+                "root": {
+                    "kind": "item",
+                    "height": "auto",
+                    "content": { "component": "sandbox_panel", "panel_id": "arena" }
+                }
+            })
+        );
         assert_eq!(view.public_state["arena"].as_array().unwrap().len(), 5);
         assert_eq!(view.public_state["arena"][0]["asset_id"], b.fighters[0].def().key);
         assert_eq!(view.public_state["judge"]["asset_id"], b.judge.unwrap().card().0);
@@ -323,6 +337,33 @@ fn aim_labels_preserve_private_choices_without_a_standard_table() {
     let swap = &view.allowed_actions[0].payload_schema["properties"]["swap"]["oneOf"][0];
     assert_eq!(swap, &json!({"const":"3>1","title":"撤回 3 号票，改押 1 号"}));
     assert!(!serde_json::to_string(&b.project(&viewer("p2", ViewerAccess::Player))).unwrap().contains("3>1"));
+    play(&mut b, "cancel", json!({}));
+    prepare(&mut b, "amnesia");
+    let view = b.project(&me);
+    assert_eq!(
+        view.ui_directives.iter().filter(|d| matches!(d, UiDirective::Layout { .. })).count(),
+        1
+    );
+    let targets = view.allowed_actions[0].payload_schema["properties"]["target_id"]["oneOf"]
+        .as_array()
+        .unwrap();
+    assert_eq!(targets[0], json!({"const": "p1", "title": "1号巫师"}));
+    assert_eq!(targets[1], json!({"const": "p2", "title": "2号巫师"}));
+    assert_eq!(targets[2], json!({"const": "p3", "title": "3号巫师"}));
+    let mut bet_board = arena();
+    bet_board.stage = Stage::Bet;
+    let bet_view = bet_board.project(&me);
+    let ticket_action = bet_view
+        .allowed_actions
+        .iter()
+        .find(|a| a.action_type == "ticket")
+        .unwrap();
+    let fighter_opts = ticket_action.payload_schema["properties"]["fighter"]["oneOf"]
+        .as_array()
+        .unwrap();
+    assert_eq!(fighter_opts.len(), 5);
+    assert_eq!(fighter_opts[0]["const"], 1);
+    assert!(fighter_opts[0]["title"].as_str().unwrap().starts_with("1号 "));
 }
 
 #[test]
@@ -641,8 +682,22 @@ fn panel_and_native_actions_can_finish_at_both_seat_limits() {
             if b.stage == Stage::Over { break; }
             let actor = b.seats[b.active].actor_id.clone();
             let v = b.project(&viewer(&actor, ViewerAccess::Player));
-            assert!(matches!(v.ui_directives.first(), Some(UiDirective::NamedSandboxPanel { panel_id }) if panel_id == "arena"));
-            assert!(!v.ui_directives.iter().any(|d| matches!(d, UiDirective::TableScene { .. })));
+            assert!(matches!(
+                v.ui_directives.first(),
+                Some(UiDirective::Layout {
+                    root: LayoutNode::Item {
+                        content: StageComponent::NamedSandboxPanel { panel_id },
+                        ..
+                    }
+                }) if panel_id == "arena"
+            ));
+            assert_eq!(
+                v.ui_directives
+                    .iter()
+                    .filter(|d| matches!(d, UiDirective::Layout { .. }))
+                    .count(),
+                1
+            );
             let has = |key: &str| v.allowed_actions.iter().any(|a| a.action_type == key);
             let hand = v.private_state["hand"].as_array();
             let entries = v.ui_directives.iter().find_map(|d| match d {

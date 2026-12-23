@@ -55,7 +55,8 @@ function offer(type) {
   return !readOnly && view.allowed_actions.find(a => a.action_type === type)
 }
 function legal(type, field, value) {
-  return offer(type)?.payload_schema?.properties?.[field]?.enum?.includes(value)
+  const prop = offer(type)?.payload_schema?.properties?.[field]
+  return Boolean(prop?.enum?.includes(value) || prop?.oneOf?.some(option => option.const === value))
 }
 function choose(type, field, value) {
   if (draft.busy || !legal(type, field, value)) return
@@ -285,8 +286,23 @@ const actions = window.AtpActions.connect({
     }
   }
 })
+let autoHeight = false
+function reportHeight() {
+  if (!autoHeight) return
+  const height = Math.ceil(board.getBoundingClientRect().height) + 2
+  if (Number.isFinite(height) && height > 0) {
+    parent.postMessage({ type: 'resize', height }, '*')
+  }
+}
 window.addEventListener('message', ({source,data}) => {
-  if (source !== parent || data?.type !== 'view_sync' || !data.view) return
+  if (source !== parent || !data) return
+  if (data.type === 'layout_mode') {
+    autoHeight = data.height === 'auto'
+    document.documentElement.classList.toggle('allocated', !autoHeight)
+    if (autoHeight) reportHeight()
+    return
+  }
+  if (data.type !== 'view_sync' || !data.view) return
   const next = data.view
   const reset = view?.room_id !== next.room_id || view?.viewer_id !== next.viewer_id
   arenaMotion.before(reset)
@@ -302,10 +318,8 @@ window.addEventListener('message', ({source,data}) => {
     mode = offer('cast') ? 'cast' : 'scout'
   }
   render()
+  reportHeight()
   arenaMotion.play(data)
 })
-new ResizeObserver(() => {
-  const height = Math.ceil(board.getBoundingClientRect().height) + 2
-  if (height > 0) parent.postMessage({ type:'resize', height }, '*')
-}).observe(board)
+new ResizeObserver(reportHeight).observe(board)
 parent.postMessage({ type:'ready' }, '*')
