@@ -158,6 +158,14 @@ function handCards(priv, hand) {
   }
   return row
 }
+// 暗咒可能改变最终奖金，预览只使用本席当前可见的奖值。
+function payoutPreview(arena, picks) {
+  return '按当前奖值命中可得 ' + picks.map(number => {
+    const value = arena.find(f => f.number === number)?.visible_prize
+    const gold = picks.length === 1 ? value * 2 : picks.length === 2 ? value : Math.ceil(value / 2)
+    return number + '号 ' + (Number.isFinite(gold) ? gold : '—') + ' 金'
+  }).join(' / ')
+}
 function instructions(pub,priv,hand) {
   const id = draft.payload?.card_id || priv.selected
   const card = hand.find(c => c.instance_id === id)
@@ -171,11 +179,12 @@ function instructions(pub,priv,hand) {
   if (readOnly || !view.allowed_actions.length) return [readOnly ? '只读视角' : '等待'+playerName(view.active_speaker_id),pub.summary]
   if (action === 'ticket' && target) {
     const title = (tickets.length ? '已押 '+tickets.join('、')+' 号，准备加押 ' : '拟押 ')+target
-    return [title, ['独押命中可得 '+fighter.visible_prize*2+' 金币。请在底部确认。','确认后为双押，任一命中得原奖。取消保留第一票。','确认第三票即封存，奖金减半向上取整。'][tickets.length]]
+    const note = ['独押双倍','双押原奖','三押半奖向上取整，确认即封存'][tickets.length]
+    return [title, note + ' · ' + payoutPreview(pub.arena, [...tickets, fighter.number])]
   }
   if (action && !['cast','aim','discard','scout'].includes(action)) return [offer(action)?.label || '请核对草稿','请在底部确认或取消']
   if (view.phase === 'bet') return tickets.length
-    ? ['已押 '+tickets.join('、')+' 号 · 尚未封存','底部可封存或撤回。点其他斗士加押，确认第三票即封存。']
+    ? ['已押 '+tickets.join('、')+' 号 · 尚未封存',payoutPreview(pub.arena, tickets) + '。可加押、封存或撤回。']
     : ['点选一名斗士，再到底部确认','独押得双倍，双押得原奖，三押得半奖，向上取整。']
   if (view.phase === 'aim') {
     const label = offer('aim')?.label || '选择目标'
@@ -253,7 +262,7 @@ function render() {
     identity.dataset.anchor = 'seat:'+me.actor_id
     identity.append(text('name',playerName(me.actor_id)),text('coin',me.gold),'手牌 '+me.hand_count+' 张')
   }
-  const mine = box('mine',me ? (view.phase === 'bet' ? '已提交 '+tickets.length+' 票' : '我的押注 '+tickets.join('、')) : '')
+  const mine = box('mine',me ? (view.phase === 'bet' ? '我的押票 '+tickets.length+' 张' : '我的押注 '+tickets.join('、')) : '')
   mine.dataset.anchor = 'slot:secret_drawer'
   const tools = options(pub,me)
   const ledger = box('ledger')
@@ -261,7 +270,11 @@ function render() {
     pub.mages.forEach((m,i) => ledger.append(box('score',text('name',playerName(m.actor_id)),
       '押 '+pub.round_result.tickets[i].join('、')+' 号',text('coin','+'+pub.round_result.gains[i]))))
   }
-  const content = [roster(pub,me),judgeBar,arena,box('guide',identity,info,mine)]
+  const guide = box('guide',identity,info,mine)
+  board.dataset.phase = view.phase
+  const content = [roster(pub,me),judgeBar]
+  if (view.phase === 'bet') content.push(guide,arena)
+  else content.push(arena,guide)
   if (ledger.childElementCount) content.push(ledger)
   if (tools.classList.contains('modes')) mine.prepend(tools)
   else if (tools.childElementCount) content.push(tools)

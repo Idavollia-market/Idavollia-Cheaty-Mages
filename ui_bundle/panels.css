@@ -135,3 +135,10 @@ html.allocated #board { min-height:100% }
  .fighter { grid-template-rows:2.2em auto 2.2em 1.85em }
  .numbers { font-size:13px }
 }
+/* 先读押票，再选斗士，短窗口仍可同时核对五张牌。 */
+#board[data-phase="bet"] .guide { margin-block:4px 8px }
+@media (min-width:821px) and (max-width:1150px) {
+ #board[data-phase="bet"] .arena { width:min(77vw,790px); padding-top:0 }
+ #board[data-phase="bet"] .fighter { grid-template-rows:2em auto 2em 1.8em }
+ #board[data-phase="bet"] .guide { grid-template-columns:1fr 2.65fr 1fr }
+}
