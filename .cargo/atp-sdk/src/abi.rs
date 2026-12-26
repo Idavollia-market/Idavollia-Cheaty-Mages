@@ -48,9 +48,7 @@ pub enum OpCode {
     CheckVictory = 5,
     /// 查询可选的确定性兜底动作。
     GetFallbackAction = 6,
-    /// 查询可选的主持人工具声明。
-    GetGmTools = 7,
-    /// 只读查询玩家可见的领域资源。
+    /// 只读查询当前玩家或主持人可见的领域资源。
     QueryAgentContext = 8,
     /// 基于本步已裁剪的可见事件生成可选桌面演出脚本。
     ProjectPresentation = 9,
@@ -67,7 +65,6 @@ impl TryFrom<i32> for OpCode {
             4 => Ok(Self::ApplyAction),
             5 => Ok(Self::CheckVictory),
             6 => Ok(Self::GetFallbackAction),
-            7 => Ok(Self::GetGmTools),
             8 => Ok(Self::QueryAgentContext),
             9 => Ok(Self::ProjectPresentation),
             _ => Err(AbiError::new(UNSUPPORTED_OP, "未知操作编号")),
@@ -344,21 +341,6 @@ pub struct ProjectPresentationInput<S = PluginState, V = ViewerContext, E = Vec<
     pub state: S,
     pub viewer: V,
     pub step_events: E,
-}
-
-/// 查询主持人工具的空对象请求。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GetGmToolsInput {}
-
-/// 主持人工具的声明，鉴权与执行由宿主负责。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ToolSpec {
-    /// 工具的稳定名称。
-    pub name: String,
-    /// 供模型选择工具时参考的说明。
-    pub description: String,
-    /// 校验调用参数的 JSON Schema。
-    pub parameters_schema: Value,
 }
 
 /// 把响应指针放在高 32 位，字节数放在低 32 位。

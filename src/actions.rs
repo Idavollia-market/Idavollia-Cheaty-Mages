@@ -1,11 +1,11 @@
 //! 轮流押注、施法、强制弃牌与补牌。按钮、模型动作、服务端校验和兜底共用合法动作列表。
 
 use crate::{
-    cards::Effect,
+    cards::{Effect, Ruling},
     effects::Choice,
     state::{Board, Held, Stage, Target, private_event, public_event},
 };
-use alloc::{format, vec, vec::Vec};
+use alloc::{format, string::String, vec, vec::Vec};
 use plugin_sdk::{PluginRng, abi::*};
 use serde_json::{Value, json};
 
@@ -73,10 +73,18 @@ impl Menu {
             property["oneOf"] = Value::Array(self.options.iter().map(|(value, cmd)| {
                 let title = match *cmd {
                     Move::Ticket(n) => board.target_label(Target::Fighter(n)),
+                    Move::Prepare(card, false) if board.cast_cost(card.spell) == Some(2) => {
+                        format!("{} · 付 2 金币", card.spell.def().name)
+                    }
                     Move::Prepare(card, _) | Move::Discard(card) => card.spell.def().name.into(),
+                    Move::Aim(Choice::At(Target::Fighter(n))) => board.aim_label(n),
                     Move::Aim(Choice::At(Target::Spell(id))) => {
                         let p = board.attachment(id).expect("可选咒语");
-                        let name = if p.hidden() { "暗置赋予" } else { p.spell.def().name };
+                        let name = if p.hidden() && !p.known(board.active) {
+                            "暗置赋予"
+                        } else {
+                            p.spell.def().name
+                        };
                         format!("{} · #{id} {name}", board.target_label(p.target))
                     }
                     Move::Aim(choice) => choice.label(board),
@@ -105,6 +113,33 @@ impl Menu {
 }
 
 impl Board {
+    /// 面板、原生表单和 AI 共用本席的目标提示。未查验的暗咒只按张数提示。
+    fn aim_label(&self, n: u8) -> String {
+        let target = Target::Fighter(n);
+        let label = self.target_label(target);
+        let Stage::Aim { card, scout, moving: None } = self.stage else {
+            return label;
+        };
+        let unknown = self.placed.iter().filter(|p| {
+            p.target == target && p.hidden() && !p.known(self.active)
+        }).count();
+        if scout {
+            return format!("{label} · 未知暗咒 {unknown} 道");
+        }
+        if !matches!(card.spell.def().effect, Effect::Power(_) | Effect::Mana | Effect::Prize) {
+            return label;
+        }
+        let line = self.forecast(n, card.spell);
+        let mut title = format!("{label} · 预计强度 {} 魔力 {} 奖金 {}", line.strength, line.mana, line.prize);
+        if line.ruling != Ruling::None {
+            title.push_str(&format!(" · {}", line.ruling.name()));
+        }
+        if unknown > 0 {
+            title.push_str(&format!(" · 未计 {unknown} 道暗咒"));
+        }
+        title
+    }
+
     pub fn menus(&self) -> Vec<Menu> {
         let mage = &self.mages[self.active];
         let hand = |scout: bool| {

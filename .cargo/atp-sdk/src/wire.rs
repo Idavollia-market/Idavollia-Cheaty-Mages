@@ -47,6 +47,37 @@ pub struct GameAction {
     pub expected_phase_seq: Option<u64>,
 }
 
+/// 主持旁白载荷。插件只处理规则进度，正文和目标由宿主按授权投递。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Narration {
+    /// 公开或定向正文。
+    pub content: String,
+    /// 公开时省略，定向时必须是已获授权的参战席位。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+}
+
+impl GameAction {
+    /// 解析结构合法的旁白。插件仍须核对主持身份和当前规则状态。
+    pub fn narration(&self) -> Option<Narration> {
+        if self.action_type != "deliver_narration" {
+            return None;
+        }
+        let data: Narration = serde_json::from_value(self.payload.clone()).ok()?;
+        if data.content.trim().is_empty()
+            || data.content.chars().count() > 2000
+            || self
+                .payload
+                .get("target_id")
+                .is_some_and(|id| id.as_str().is_none_or(|s| s.trim().is_empty()))
+        {
+            return None;
+        }
+        Some(data)
+    }
+}
+
 /// 表示引擎对动作的校验结果，并为非法动作返回可用于纠错的信息。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -92,6 +123,28 @@ pub struct AllowedAction {
     pub payload_schema: Value,
 }
 
+impl AllowedAction {
+    /// 在主持投影中授权公开旁白。规则须校验并推进状态，宿主生成可重放事件。
+    pub fn public_narration() -> Self {
+        Self {
+            action_type: "deliver_narration".into(),
+            label: "公开旁白".into(),
+            payload_schema: serde_json::json!({"type":"object","required":["content"],"additionalProperties":false,
+            "properties":{"content":{"type":"string","minLength":1,"maxLength":2000}}}),
+        }
+    }
+
+    /// 仅授权对名单中的单个角色发旁白。空名单不开放任何目标。
+    pub fn private_narration(targets: &[String]) -> Self {
+        let mut offer = Self::public_narration();
+        offer.label = "定向旁白".into();
+        offer.payload_schema["required"] = serde_json::json!(["content", "target_id"]);
+        offer.payload_schema["properties"]["target_id"] =
+            serde_json::json!({"type":"string","enum":targets});
+        offer
+    }
+}
+
 /// 描述投影视图中可见的玩家席位标识、顺序和显示名称。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerSeatView {
@@ -115,6 +168,7 @@ pub struct ProjectedView {
     /// 公开状态。当前阶段或局面摘要写入 `summary` 字符串，供实时舞台和复盘共用。
     pub public_state: Value,
     pub private_state: Value,
+    /// 主持人与玩家均按本席当前可用动作调度，等待时返回空列表。
     pub allowed_actions: Vec<AllowedAction>,
     pub ui_directives: Vec<UiDirective>,
 }
@@ -163,6 +217,35 @@ pub enum StageComponent {
         alt: String,
         caption: Option<String>,
     },
+    /// 播放公开视频，缺少本地资源时展示当前视角的文字摘要。
+    VideoPanel {
+        asset_id: String,
+        alt: String,
+        caption: Option<String>,
+        poster_asset_id: Option<String>,
+        autoplay: Option<bool>,
+        looping: Option<bool>,
+        muted: Option<bool>,
+    },
+    /// 播放公开录音，支持可选封面和循环播放。
+    AudioPanel {
+        asset_id: String,
+        alt: String,
+        caption: Option<String>,
+        cover_asset_id: Option<String>,
+        autoplay: Option<bool>,
+        looping: Option<bool>,
+    },
+    /// 按可用空间分页阅读当前视角的正文或包内公开文档。
+    MarkdownPanel {
+        /// 包内公开文档键，与 content 恰好提供一项。
+        asset_id: Option<String>,
+        alt: String,
+        caption: Option<String>,
+        /// 当前视角获准阅读的内联正文。
+        content: Option<String>,
+        style: Option<MarkdownStyle>,
+    },
     /// 显示角色属性、数值条、物品和检定入口。
     CharacterSheet {
         name: String,
@@ -202,6 +285,20 @@ impl<'de> Deserialize<'de> for StageComponent {
         }
         Self::deserialize(value).map_err(serde::de::Error::custom)
     }
+}
+
+/// 由宿主控制的阅读样式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkdownStyle {
+    /// 标准玻璃面板。
+    Default,
+    /// 标题分层的文档。
+    Document,
+    /// 信纸排版。
+    Letter,
+    /// 透明底板。
+    Plain,
 }
 
 /// 描述一张可见线索卡，并在允许公开时提供分享动作。
@@ -694,4 +791,44 @@ pub struct MotionCue {
     /// 窥视或队列停留基线（毫秒），客户端按倍速与安全上限缩放。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold_ms: Option<u32>,
+}
+
+#[cfg(test)]
+mod narration_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn narration_requires_the_declared_shape_and_valid_content() {
+        let parse = |payload| {
+            GameAction {
+                action_type: "deliver_narration".into(),
+                payload,
+                client_req_id: None,
+                expected_phase_seq: None,
+            }
+            .narration()
+        };
+        assert!(
+            parse(json!({"content":"开场"}))
+                .unwrap()
+                .target_id
+                .is_none()
+        );
+        assert_eq!(
+            parse(json!({"target_id":"p2","content":"提示"}))
+                .unwrap()
+                .target_id
+                .as_deref(),
+            Some("p2")
+        );
+        for payload in [
+            json!({"content":" "}),
+            json!({"content":"x".repeat(2001)}),
+            json!({"content":"提示","target_id":null}),
+            json!({"content":"提示","to":"p1"}),
+        ] {
+            assert!(parse(payload).is_none());
+        }
+    }
 }

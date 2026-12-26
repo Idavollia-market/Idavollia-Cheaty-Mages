@@ -13,7 +13,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
     AtpPlugin,
-    abi::{AbiError, AbiResponse, GetGmToolsInput, MAX_PAYLOAD_BYTES, OpCode, pack_buffer},
+    abi::{AbiError, AbiResponse, MAX_PAYLOAD_BYTES, OpCode, pack_buffer},
 };
 
 #[link(wasm_import_module = "atp")]
@@ -95,7 +95,6 @@ pub unsafe fn dispatch<P: AtpPlugin + Default>(op: i32, ptr: i32, len: i32) -> u
         }),
         OpCode::CheckVictory => invoke(bytes, |input| plugin.check_victory(input)),
         OpCode::GetFallbackAction => invoke(bytes, |input| plugin.get_fallback_action(input)),
-        OpCode::GetGmTools => invoke(bytes, |_: GetGmToolsInput| plugin.get_gm_tools()),
         OpCode::QueryAgentContext => invoke(bytes, |input| plugin.query_agent_context(input)),
         OpCode::ProjectPresentation => invoke(bytes, |input| plugin.project_presentation(input)),
     }

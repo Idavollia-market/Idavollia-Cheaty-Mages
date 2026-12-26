@@ -115,10 +115,15 @@ impl Board {
             .iter()
             .map(|c| {
                 let mut entry = json!({"card_id":c.key(),"kind":c.spell.0});
-                if seat == self.active && matches!(self.stage, Stage::Play | Stage::Aim { .. })
-                    && self.cast_cost(c.spell) == Some(2) && self.playable(*c)
-                {
-                    entry["fee"] = json!(2);
+                if seat == self.active && matches!(self.stage, Stage::Play | Stage::Aim { .. }) {
+                    match self.cast_cost(c.spell) {
+                        None => entry["forbidden"] = json!(true),
+                        Some(_) if self.targets(*c, false, None).is_some_and(|v| v.is_empty()) => {
+                            entry["no_target"] = json!(true);
+                        }
+                        Some(2) => entry["fee"] = json!(2),
+                        _ => {}
+                    }
                 }
                 entry
             })
@@ -129,6 +134,10 @@ impl Board {
             None
         };
         let mut data = json!({"hand":hand,"tickets":m.tickets,"known_spells":known,"selected":selected});
+        if seat == self.active && self.stage == Stage::Refill {
+            let (draw, cap) = self.refill_limits();
+            data["refill"] = json!({"draw": draw, "cap": cap});
+        }
         data.as_object_mut().unwrap().retain(|key, value| {
             !value.is_null()
                 && !(matches!(key.as_str(), "hand" | "tickets" | "known_spells") && value.as_array().is_some_and(|a| a.is_empty()))
@@ -145,7 +154,7 @@ impl Board {
             json!({})
         }
     }
-    fn drawer(&self, who: Option<usize>) -> Vec<SecretEntry> {
+    fn drawer(&self, who: Option<usize>, private: &mut Value) -> Vec<SecretEntry> {
         let mut entries = Vec::new();
         for (i, m) in self
             .mages
@@ -195,17 +204,29 @@ impl Board {
                 lines.push(format!("{} · {} 金币 {} 手牌 {} 票{}", self.seats[i].display_name,
                     mage.gold, mage.hand.len(), self.ticket_count(i), if mage.passed { " 已放弃" } else { "" }));
             }
+            if let Some(result) = &self.outcome {
+                for (i, tickets) in result.tickets.iter().enumerate() {
+                    lines.push(format!("{} · 押 {} · +{} 金币", self.seats[i].display_name,
+                        ticket_text(tickets), result.gains[i]));
+                }
+            }
             entries.push(SecretEntry {
                 label: "竞技场概览".into(),
                 content: lines.join("\n"),
                 asset_id: None,
             });
         }
-        for p in self
+        // 本席通过抽屉索引读取获准的牌名和说明。特权视角的合并抽屉不使用个人索引。
+        let mut known = private.get_mut("known_spells").and_then(Value::as_array_mut);
+        for (index, p) in self
             .placed
             .iter()
             .filter(|p| p.hidden() && who.is_none_or(|i| p.known(i)))
+            .enumerate()
         {
+            if let Some(item) = known.as_mut().and_then(|list| list.get_mut(index)) {
+                item["drawer_index"] = json!(entries.len());
+            }
             entries.push(SecretEntry {
                 label: format!("{} · 第 {} 道暗咒", self.target_label(p.target), p.serial),
                 content: format!("{} · {}", p.spell.def().name, p.spell.detail()),
@@ -225,11 +246,12 @@ impl Board {
             item(StageComponent::NamedSandboxPanel {
                 panel_id: "arena".into(),
             })
-            .height(auto()),
+            .height(vh(90)),
         )];
+        let mut private_state = self.private_state(v);
         if who.is_some() || Self::privileged(v) {
             ui.push(UiDirective::SecretDrawer {
-                entries: self.drawer(who),
+                entries: self.drawer(who, &mut private_state),
                 press_to_reveal: who.is_some(),
             });
         }
@@ -244,7 +266,7 @@ impl Board {
             active_speaker_id: phase.active_speaker_id,
             players: self.seats.clone(),
             public_state: self.public_state(),
-            private_state: self.private_state(v),
+            private_state,
             allowed_actions: menus.iter().map(|menu| menu.allowed(self)).collect(),
             ui_directives: ui,
         }

@@ -380,22 +380,29 @@ impl Board {
     }
     /// 明面预估仅使用公开的修正。翻牌结算时才将暗咒计入强度、奖金和裁定。
     pub fn score_line(&self, number: u8, reveal: bool) -> ScoreLine {
+        self.calculate_line(number, reveal, None)
+    }
+
+    /// 仅用明牌、本席确知的暗咒及拟施放的牌预估，不修改牌桌或消耗随机数。
+    pub fn forecast(&self, number: u8, spell: Spell) -> ScoreLine {
+        self.calculate_line(number, false, Some(spell))
+    }
+
+    fn calculate_line(&self, number: u8, reveal: bool, pending: Option<Spell>) -> ScoreLine {
         let fighter = self.fighter(number);
         let mut mana = 0;
         let mut bonus = 0;
         let mut prize = fighter.def().prize;
         let mut revealed = Vec::new();
-        for p in self
-            .placed
-            .iter()
-            .filter(|p| p.target == Target::Fighter(number) && (reveal || !p.hidden()))
-        {
-            let s = p.spell.def();
-            let times = if self.has_effect(Target::Spell(p.serial), Effect::CopySpell) {
-                2
-            } else {
-                1
-            };
+        let placed = self.placed.iter().filter(|p| {
+            p.target == Target::Fighter(number)
+                && (reveal || !p.hidden() || (pending.is_some() && p.known(self.active)))
+        }).map(|p| {
+            let copied = self.has_effect(Target::Spell(p.serial), Effect::CopySpell);
+            (p.spell, if copied { 2 } else { 1 })
+        });
+        for (spell, times) in placed.chain(pending.map(|s| (s, 1))) {
+            let s = spell.def();
             if reveal {
                 revealed.push(if times == 2 {
                     format!("{}（复制）", s.name)
@@ -410,7 +417,7 @@ impl Board {
                 _ => {}
             }
         }
-        let ruling = if reveal && !self.has_effect(Target::Judge, Effect::Confusion) {
+        let ruling = if (reveal || pending.is_some()) && !self.has_effect(Target::Judge, Effect::Confusion) {
             self.judge
                 .map_or(Ruling::None, |j| j.rule(self.sample_class(), mana))
         } else {

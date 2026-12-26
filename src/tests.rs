@@ -252,7 +252,7 @@ fn single_arena_keeps_standard_actions_available() {
         item(StageComponent::NamedSandboxPanel {
             panel_id: "arena".into(),
         })
-        .height(auto()),
+        .height(vh(90)),
     );
     for (who, acts) in [(&player, true), (&spectator, false)] {
         let view = b.project(who);
@@ -263,7 +263,7 @@ fn single_arena_keeps_standard_actions_available() {
                 "component": "layout",
                 "root": {
                     "kind": "item",
-                    "height": "auto",
+                    "height": {"vh": 90},
                     "content": { "component": "sandbox_panel", "panel_id": "arena" }
                 }
             })
@@ -728,4 +728,82 @@ fn panel_and_native_actions_can_finish_at_both_seat_limits() {
         }
         assert_eq!(b.stage, Stage::Over);
     }
+}
+
+
+#[test]
+fn forecasts_respect_hidden_spells_and_match_final_rulings() {
+    let mut b = arena();
+    b.judge = Some(Judge::Opportunist);
+    b.active = 1;
+    let hidden = b.attach(spell("giant"), Target::Fighter(3));
+    b.attach(spell("copy"), Target::Spell(hidden));
+    b.active = 0;
+    prepare(&mut b, "fireball");
+    let me = viewer("p1", ViewerAccess::Player);
+    let spectator = viewer("guest", ViewerAccess::Spectator);
+    let title = |v: &ProjectedView| {
+        v.allowed_actions[0].payload_schema["properties"]["fighter"]["oneOf"][2]["title"]
+            .as_str().unwrap().to_owned()
+    };
+    let before = b.project(&me);
+    assert!(title(&before).contains("预计强度 7 魔力 1 奖金 7 · 未计 1 道暗咒"));
+    let public = b.project(&spectator);
+    b.placed[0].spell = spell("might");
+    assert_eq!(b.project(&me), before);
+    assert_eq!(b.project(&spectator), public);
+    b.placed[0].known_by |= 1;
+    assert!(title(&b.project(&me)).contains("预计强度 -3 魔力 5 奖金 7"));
+    assert_eq!(b.project(&spectator), public);
+    b.placed[0].spell = spell("giant");
+    let known = b.project(&me);
+    assert!(title(&known).contains("预计强度 3 魔力 11 奖金 7 · 解除"));
+    let index = known.private_state["known_spells"][0]["drawer_index"].as_u64().unwrap();
+    let UiDirective::SecretDrawer { entries, .. } = &known.ui_directives[1] else { panic!() };
+    assert!(entries[index as usize].content.starts_with("巨大化"));
+    assert_eq!(b.project(&spectator), public);
+    let gm = b.project(&viewer("gm", ViewerAccess::GameMaster));
+    assert!(gm.private_state["seats"][0]["known_spells"][0].get("drawer_index").is_none());
+    b.judge = Some(Judge::Severe);
+    assert!(title(&b.project(&me)).contains("退场"));
+    b.attach(spell("confuse"), Target::Judge);
+    let predicted = b.forecast(3, spell("fireball"));
+    assert_eq!(predicted.ruling, Ruling::None);
+    play(&mut b, "aim", json!({"fighter":3}));
+    let actual = b.score_line(3, true);
+    assert_eq!((predicted.strength, predicted.prize, predicted.mana),
+               (actual.strength, actual.prize, actual.mana));
+}
+
+#[test]
+fn cast_restrictions_scout_and_refill_are_seat_specific() {
+    let mut b = arena();
+    let me = viewer("p1", ViewerAccess::Player);
+    b.judge = Some(Judge::Cool);
+    give(&mut b, 0, "dispel");
+    let hand = b.project(&me).private_state["hand"].clone();
+    assert_eq!(hand[0]["forbidden"], true);
+    assert_eq!(hand[1]["no_target"], true);
+    b.bribe = true;
+    assert_eq!(b.project(&me).private_state["hand"][0]["forbidden"], true);
+    b.active = 1;
+    b.attach(spell("giant"), Target::Fighter(1));
+    b.active = 0;
+    let card = b.mages[0].hand[0];
+    play(&mut b, "scout", json!({"card_id":card.key()}));
+    let v = b.project(&me);
+    let options = &v.allowed_actions[0].payload_schema["properties"]["fighter"]["oneOf"];
+    assert!(options[0]["title"].as_str().unwrap().contains("未知暗咒 1 道"));
+    assert!(options[1]["title"].as_str().unwrap().contains("未知暗咒 0 道"));
+    assert!(!serde_json::to_string(&v).unwrap().contains("巨大化"));
+    play(&mut b, "aim", json!({"fighter":1}));
+    assert_eq!(b.project(&me).private_state["known_spells"][0]["kind"], spell("giant").0);
+    b.stage = Stage::Refill;
+    assert!(b.project(&me).private_state.get("refill").is_none());
+    let next = b.project(&viewer("p2", ViewerAccess::Player));
+    assert_eq!(next.private_state["refill"], json!({"draw":4,"cap":8}));
+    let mut large = Board::decode(init(players(6)).unwrap().data).unwrap();
+    large.stage = Stage::Refill;
+    large.active = 0;
+    assert_eq!(large.project(&me).private_state["refill"], json!({"draw":3,"cap":6}));
 }

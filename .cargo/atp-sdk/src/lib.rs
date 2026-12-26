@@ -10,13 +10,12 @@
 
 extern crate alloc;
 
-use alloc::vec::Vec;
 use core::ops::Range;
 
 use abi::{
     AbiError, AgentQueryResult, ApplyActionInput, ApplyActionOutput, CheckVictoryInput,
     FallbackActionInput, GameAction, InitGameInput, InitGameOutput, Presentation,
-    ProjectPresentationInput, ProjectViewInput, ProjectedView, QueryAgentContextInput, ToolSpec,
+    ProjectPresentationInput, ProjectViewInput, ProjectedView, QueryAgentContextInput,
     ValidateActionInput, ValidationResult, VictoryResult,
 };
 
@@ -106,11 +105,6 @@ pub trait AtpPlugin {
         _input: FallbackActionInput,
     ) -> Result<Option<GameAction>, AbiError> {
         Ok(None)
-    }
-
-    /// 声明可用的主持人工具，默认返回空列表。
-    fn get_gm_tools(&self) -> Result<Vec<ToolSpec>, AbiError> {
-        Ok(Vec::new())
     }
 
     /// 按本席权限查询已解锁的资料，默认不提供任何资源。
